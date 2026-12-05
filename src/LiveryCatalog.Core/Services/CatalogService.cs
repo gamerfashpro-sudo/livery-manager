@@ -77,7 +77,7 @@ public sealed class CatalogService
         root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("id", out _) && root.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object ? d : root;
 
     /// <summary>
-    /// Список самолётов для фильтра: подкатегории раздела «Liveries» (fetch-subcategories?parent_id=1), как на сайте.
+    /// Список самолётов для фильтра: baseProducts из search/fetch-filters (так делает сайт), запасной путь — подкатегории раздела «Liveries».
     /// Сайт отдаёт их страницами; идём по страницам, пока не получим всё (meta.total) или пока не перестанут появляться новые.
     /// Форма элементов подтверждена только по коду сайта, поэтому разбор терпимый, а при ошибке фильтр остаётся пустым, а не ломает каталог.
     /// </summary>
@@ -90,7 +90,22 @@ public sealed class CatalogService
             try
             {
                 var found = new Dictionary<string, FacetItem>(StringComparer.OrdinalIgnoreCase);
-                for (var page = 1; page <= 100; page++)
+
+                // Основной источник — фильтры сайта: fetch-filters отдаёт baseProducts [{id,label,count}], id идёт в параметр product
+                try
+                {
+                    var filters = await _client.GetJsonAsync("/backend/search/fetch-filters", ct);
+                    foreach (var it in filters.Items("baseProducts"))
+                    {
+                        var value = it.Str("id", it.Str("slug", it.Str("value")));
+                        var label = it.Str("label", it.Str("name", it.Str("title")));
+                        if (value.Length > 0 && label.Length > 0) found.TryAdd(value, new FacetItem(value, label));
+                    }
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { _log("fetch-filters: " + e.Message); }
+
+                var fallback = found.Count == 0;
+                for (var page = 1; fallback && page <= 100; page++) // запасной путь: подкатегории раздела Liveries
                 {
                     var root = await _client.GetJsonAsync($"/backend/search/fetch-subcategories?parent_id=1&page={page}&per_page=100", ct);
                     var before = found.Count; var seen = 0;

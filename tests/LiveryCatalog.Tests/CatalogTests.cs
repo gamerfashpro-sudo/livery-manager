@@ -145,7 +145,7 @@ public static class CatalogTests
         {
             var c = new FakeClient
             {
-                Reply = u => u.Contains("page=1")
+                Reply = u => u.Contains("fetch-filters") ? Json("{}") : u.Contains("page=1")
                     ? Json("{\"data\":[{\"name\":\"Boeing 737\",\"slug\":\"b737\"},{\"name\":\"Airbus A320\",\"slug\":\"a320\"}]}")
                     : Json("{\"data\":[]}")
             };
@@ -163,7 +163,7 @@ public static class CatalogTests
             var c = new FakeClient { Reply = _ => throw new HttpRequestException("403") };
             var f = new CatalogService(c, log: log.Add).FacetsAsync().GetAwaiter().GetResult();
             Eq(0, f.Aircraft.Length);
-            True(log.Count == 1, "ошибка записана в журнал");
+            True(log.Any(l => l.Contains("Список самолётов не загрузился")), "ошибка записана в журнал: " + string.Join("|", log));
         });
 
         Test("Catalog: маршруты регистрируются и отвечают через мост", () =>
@@ -232,11 +232,11 @@ public static class CatalogTests
                 2 => "{\"data\":[{\"name\":\"Airbus A320\",\"slug\":\"a320\"},{\"name\":\"Boeing 737\",\"slug\":\"b737\"}],\"meta\":{\"total\":3}}",
                 _ => "{\"data\":[],\"meta\":{\"total\":3}}",
             };
-            var c = new FakeClient { Reply = u => Json(Page(int.Parse(System.Text.RegularExpressions.Regex.Match(u, @"page=(\d+)").Groups[1].Value))) };
+            var c = new FakeClient { Reply = u => u.Contains("fetch-filters") ? throw new HttpRequestException("нет") : Json(Page(int.Parse(System.Text.RegularExpressions.Regex.Match(u, @"page=(\d+)").Groups[1].Value))) };
             var f = new CatalogService(c).FacetsAsync().GetAwaiter().GetResult();
             Seq(new[] { "a320", "b737", "z50" }, f.Aircraft.Select(x => x.Value));
-            True(c.Urls.All(u => u.Contains("parent_id=1") && !u.Contains("sort=")), string.Join(" ", c.Urls));
-            Eq(2, c.Urls.Count, "после достижения meta.total дальше не ходим");
+            True(c.Urls.Where(u => !u.Contains("fetch-filters")).All(u => u.Contains("parent_id=1") && !u.Contains("sort=")), string.Join(" ", c.Urls));
+            Eq(3, c.Urls.Count, "fetch-filters + две страницы подкатегорий; после достижения meta.total дальше не ходим");
         });
 
         Test("Facets: пустой ответ не кэшируется, следующий вызов пробует снова; чужая форма пишется в журнал", () =>
@@ -248,6 +248,15 @@ public static class CatalogTests
             var first = n; svc.FacetsAsync().GetAwaiter().GetResult();
             True(n > first, "повторный запрос");
             True(log.Any(l => l.Contains("неожиданной формы")), string.Join("|", log));
+        });
+
+        Test("Facets: самолёты берутся из baseProducts в fetch-filters, значение — id (параметр product)", () =>
+        {
+            var c = new FakeClient { Reply = _ => Json("{\"categories\":[],\"baseProducts\":[{\"id\":\"pmdg-737\",\"label\":\"PMDG 737\",\"count\":2341},{\"id\":\"fbw-a32nx\",\"label\":\"FlyByWire A32NX\",\"count\":4521},{\"id\":\"pmdg-737\",\"label\":\"дубль\"},{\"label\":\"без id\"}]}") };
+            var f = new CatalogService(c).FacetsAsync().GetAwaiter().GetResult();
+            Eq("/backend/search/fetch-filters", c.Urls.Single());
+            Seq(new[] { "fbw-a32nx", "pmdg-737" }, f.Aircraft.Select(x => x.Value));
+            Eq("PMDG 737", f.Aircraft.Single(x => x.Value == "pmdg-737").Label);
         });
     }
 }
