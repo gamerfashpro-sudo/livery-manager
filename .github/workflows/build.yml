@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Тег релиза (например v0.1.0). Пусто — только собрать'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -73,8 +78,9 @@ jobs:
           name: LiveryCatalog-win-x64
           path: LiveryCatalog-win-x64.zip
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" LiveryCatalog-win-x64.zip --title "${{ github.ref_name }}" --generate-notes
+          TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        run: gh release create "$env:TAG" LiveryCatalog-win-x64.zip --title "$env:TAG" --generate-notes --target "${{ github.sha }}"
