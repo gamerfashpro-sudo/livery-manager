@@ -321,6 +321,7 @@ const SET_KEY = 'mock.settings';
 const DEF_2024 = 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community';
 const DEF_2020 = 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.FlightSimulator_8wekyb3d8bbwe\\LocalCache\\Packages\\Community';
 let imageCache = 148 * 1024 * 1024;
+let accountIn = (() => { try { return localStorage.getItem('mock.account') === '1'; } catch { return false; } })();
 function loadSettings(): AppSettings {
   let p: Partial<AppSettings> | null = null;
   try { p = JSON.parse(localStorage.getItem(SET_KEY) ?? 'null'); } catch { /* ignore */ }
@@ -422,6 +423,15 @@ export async function mockRequest<K extends keyof RequestMap>(
       saveSettings(next);
       return { settings: next, found } as RequestMap[K][1];
     }
+    case 'account.status':
+      await delay(150, 350);
+      if (qs.has('mockAccountError')) throw new Error('flightsim.to не ответил (HTTP 503)');
+      return { loggedIn: accountIn, name: accountIn ? 'mock_pilot' : null } as RequestMap[K][1];
+    case 'account.login':
+      await delay(900, 1400);
+      accountIn = true;
+      try { localStorage.setItem('mock.account', '1'); } catch { /* приватный режим */ }
+      return { loggedIn: true, name: 'mock_pilot' } as RequestMap[K][1];
     case 'settings.clearImageCache':
       await delay(300, 600);
       imageCache = 0;

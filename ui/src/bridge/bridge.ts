@@ -69,15 +69,17 @@ export function send(msg: OutMessage): void {
 export function request<K extends keyof RequestMap>(
   type: K,
   payload: RequestMap[K][0],
+  opts?: { timeoutMs?: number }, // 0 — без ограничения (например, пока открыто окно входа)
 ): Promise<RequestMap[K][1]> {
   if (!webview) return mockRequest(type, payload);
 
   const id = `${Date.now().toString(36)}-${++seq}`;
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => {
+    const limit = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;
+    const timer = limit > 0 ? window.setTimeout(() => {
       pending.delete(id);
       reject(new Error(`Timeout: ${type}`));
-    }, REQUEST_TIMEOUT_MS);
+    }, limit) : 0;
     pending.set(id, {
       resolve: (v) => { clearTimeout(timer); resolve(v as RequestMap[K][1]); },
       reject: (e) => { clearTimeout(timer); reject(e); },

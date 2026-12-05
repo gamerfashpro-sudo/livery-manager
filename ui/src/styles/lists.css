@@ -136,3 +136,4 @@
 .pick__name { overflow: hidden; color: var(--ink-3); font-size: var(--t-xs); text-overflow: ellipsis; white-space: nowrap; }
 .pick__size { flex: none; font-size: var(--t-sm); }
 .pick__hint { margin: var(--s3) 0 0; font-size: var(--t-xs); line-height: 1.5; }
+.set__ok { color: var(--ok, #7ee2a8); }

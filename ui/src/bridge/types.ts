@@ -161,6 +161,11 @@ export type OutMessage =
   | { type: 'link.open'; payload: { url: string } };
 
 // Запросы с ответом: тип → [аргумент, результат]
+export interface AccountStatus {
+  loggedIn: boolean;
+  name: string | null;
+}
+
 export interface RequestMap {
   'catalog.query': [CatalogQuery, CatalogPage];
   'catalog.facets': [void, CatalogFacets];
@@ -180,6 +185,9 @@ export interface RequestMap {
   // Ищет стандартные места установки (Steam, Microsoft Store), сохраняет найденное
   'settings.detect': [void, { settings: AppSettings; found: Sim[] }];
   'settings.clearImageCache': [void, AppSettings];
+  // Вошёл ли пользователь на flightsim.to. login открывает окно сайта и возвращается, когда его закрыли
+  'account.status': [void, AccountStatus];
+  'account.login': [void, AccountStatus];
   'installed.list': [void, InstalledPackage[]];
   // Удаляет папку из Community; при ошибке промис отклоняется с текстом
   'installed.remove': [{ folder: string; sim: Sim }, void]; // одно и то же имя папки может быть в Community обоих симуляторов

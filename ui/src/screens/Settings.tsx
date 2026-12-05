@@ -1,7 +1,8 @@
 // Настройки: папки Community, язык, кэш изображений.
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, Check, FolderOpen, Loader2, ScanSearch, Trash2, X } from 'lucide-react';
-import type { Sim } from '../bridge/types';
+import { AlertCircle, Check, FolderOpen, Loader2, LogIn, ScanSearch, Trash2, X } from 'lucide-react';
+import { request } from '../bridge/bridge';
+import type { AccountStatus, Sim } from '../bridge/types';
 import { useI18n, type Lang } from '../i18n';
 import { useSettings } from '../state/settings';
 import { useToast } from '../state/toast';
@@ -88,6 +89,8 @@ export function Settings() {
             </div>
           )}
         </section>
+
+        <AccountCard />
 
         <section className="set__card glass" aria-labelledby="set-lang">
           <div className="set__row">
@@ -201,5 +204,56 @@ function PathField({ sim, value, required }: { sim: Sim; value: string | null; r
             : !value && <span className="muted">{required ? t('set.notSetRequired') : t('set.notSet')}</span>}
       </p>
     </div>
+  );
+}
+
+function AccountCard() {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [error, setError] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const check = () => {
+    setError('');
+    request('account.status', undefined)
+      .then((r) => { if (alive.current) setStatus(r); })
+      .catch((e) => { if (alive.current) setError(e instanceof Error ? e.message : String(e)); });
+  };
+  useEffect(check, []);
+
+  const login = () => {
+    setWaiting(true); setError('');
+    // Пока окно входа открыто, ответа нет: ограничение по времени снимаем
+    request('account.login', undefined, { timeoutMs: 0 })
+      .then((r) => { if (alive.current) setStatus(r); })
+      .catch((e) => { if (alive.current) setError(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (alive.current) setWaiting(false); });
+  };
+
+  const line = waiting ? t('set.accountOpened')
+    : error ? t('set.accountError', { error })
+    : !status ? t('set.accountChecking')
+    : status.loggedIn ? (status.name ? t('set.accountIn', { name: status.name }) : t('set.accountInAnon'))
+    : t('set.accountOut');
+
+  return (
+    <section className="set__card glass" aria-labelledby="set-account">
+      <div className="set__row">
+        <div>
+          <h2 id="set-account" className="set__h">{t('set.account')}</h2>
+          <p className="set__hint">{t('set.accountHint')}</p>
+          <p className={`set__hint ${status?.loggedIn ? 'set__ok' : ''}`} role="status" aria-live="polite">{line}</p>
+        </div>
+        <Button
+          variant={status?.loggedIn ? 'glass' : 'primary'}
+          icon={waiting ? <Loader2 size={16} className="spin" /> : <LogIn size={16} />}
+          disabled={waiting} onClick={login}
+        >
+          {status?.loggedIn ? t('set.accountRelogin') : t('set.accountLogin')}
+        </Button>
+      </div>
+    </section>
   );
 }
