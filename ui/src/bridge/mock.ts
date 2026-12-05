@@ -2,7 +2,7 @@
 // Флаги в адресной строке: ?mockError=1 — каталог всегда отвечает ошибкой.
 
 import type {
-  AddonCard, AddonDetails, AddonFile, CardCategory, CatalogPage, CatalogQuery, Comment, CommentsPage, DownloadEntry, DownloadState, InstalledPackage, AppSettings, OutMessage, RequestMap, Sim,
+  AddonCard, AddonDetails, AddonFile, CardCategory, CatalogPage, CatalogQuery, Comment, CommentsPage, DownloadEntry, DownloadState, InstalledPackage, AppSettings, OutMessage, RequestMap, Sim, TrendingQuery,
 } from './types';
 import { liveryArt, type LiveryColors } from './mockArt';
 
@@ -68,18 +68,22 @@ const aircraftSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g,
 const START = new Date('2024-12-01').getTime();
 const END = new Date('2026-11-28').getTime();
 
+const UTILITIES = ['Toolbar Pushback', 'Live Traffic Companion', 'Flight Planner Link', 'Checklist Assistant', 'Weather Preset Pack', 'Cockpit Camera Tools'];
+
 function makeItem(i: number): AddonCard {
   const aircraft = pick(AIRCRAFT);
   const ga = aircraft.startsWith('Cessna');
   const r = rand();
-  const category: CardCategory = r < 0.7 ? 'livery' : r < 0.93 ? 'aircraftMod' : 'aircraft';
+  const category: CardCategory = i % 17 === 8 ? 'utility' : r < 0.7 ? 'livery' : r < 0.93 ? 'aircraftMod' : 'aircraft';
   const airline = pick(AIRLINES);
   const neutral: LiveryColors = { body: '#e7eaef', belly: '#c9ced6', tail: '#58657a', stripe: '#8b97aa' };
   const colors = category === 'livery' ? airline.c : neutral;
   const shortType = aircraft.replace(/^(Airbus|Boeing|Embraer|Cessna) /, '');
 
   const title =
-    category === 'livery'
+    category === 'utility'
+      ? UTILITIES[i % UTILITIES.length]
+      : category === 'livery'
       ? `${airline.name} ${shortType}${rand() < 0.3 ? ' (8K)' : ''}`
       : category === 'aircraftMod'
         ? `${shortType} ${pick(MODS)}`
@@ -100,7 +104,7 @@ function makeItem(i: number): AddonCard {
     thumbnailUrl: cdnMode ? cdnThumb(`fs-${10000 + i}`) : liveryArt(colors, i, ga),
     sims,
     category,
-    aircraft,
+    aircraft: category === 'utility' ? '' : aircraft,
     downloads,
     rating: Math.round((3.4 + rand() * 1.6) * 10) / 10,
     ratingCount: Math.floor(3 + (downloads / 180_000) * 400 + rand() * 20),
@@ -351,6 +355,17 @@ export async function mockRequest<K extends keyof RequestMap>(
       await delay(450, 900);
       if (forceError) throw new Error('flightsim.to не ответил (HTTP 503)');
       return queryCatalog(payload as CatalogQuery) as RequestMap[K][1];
+    case 'catalog.trending': {
+      await delay(450, 900);
+      if (forceError) throw new Error('flightsim.to не ответил (HTTP 503)');
+      const q = payload as TrendingQuery;
+      // Чем короче период, тем сильнее вес свежести; порядок детерминирован, чтобы страницы не дублировались
+      const k = q.days <= 1 ? 4 : q.days <= 7 ? 1.5 : 0.4;
+      const list = DB.filter((a) => q.category === 'all' || a.category === q.category)
+        .sort((a, b) => b.downloads / (1 + age(b)) ** k - a.downloads / (1 + age(a)) ** k || a.id.localeCompare(b.id));
+      const from = q.page * q.pageSize;
+      return { items: list.slice(from, from + q.pageSize), total: list.length, hasMore: from + q.pageSize < list.length } as RequestMap[K][1];
+    }
     case 'catalog.facets':
       await delay(100, 200);
       return { aircraft: AIRCRAFT.map((a) => ({ value: aircraftSlug(a), label: a })) } as RequestMap[K][1];
@@ -438,6 +453,12 @@ export async function mockRequest<K extends keyof RequestMap>(
       return loadSettings() as RequestMap[K][1];
     case 'installed.list':
       await delay(300, 600);
+      if (qs.has('mockSlowSizes')) {
+        // Как в настоящем приложении: список сразу, размеры позже событиями
+        const pkgs = [...installed.values()];
+        pkgs.forEach((p, i) => window.setTimeout(() => emit({ type: 'installed.size', payload: { sim: p.sim, folder: p.folder, sizeBytes: p.sizeBytes } }), 900 + i * 500));
+        return pkgs.map((p) => ({ ...p, sizeBytes: -1 })) as RequestMap[K][1];
+      }
       return [...installed.values()] as RequestMap[K][1];
     case 'installed.remove': {
       await delay(500, 900);

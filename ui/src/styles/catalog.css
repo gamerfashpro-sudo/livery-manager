@@ -110,3 +110,12 @@
 /* ───────── Низ каталога ───────── */
 .sentinel { height: 1px; }
 .catalog-end { margin: var(--s8) 0 0; text-align: center; color: var(--ink-3); font-size: var(--t-sm); }
+
+/* ───────── Тренды: номер места на карточке ───────── */
+.ranked { position: relative; }
+.ranked__n {
+  position: absolute; z-index: 3; top: -9px; left: -9px; min-width: 32px; height: 32px; padding: 0 8px;
+  display: grid; place-items: center; border-radius: 16px; pointer-events: none;
+  background: var(--sodium); color: #1a1205; font-weight: 800; font-size: var(--t-sm);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}

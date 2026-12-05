@@ -55,7 +55,7 @@ public static class BridgeTests
             await Router.HandleAsync($"{{\"type\":\"{type}\",\"id\":\"{id}\",\"payload\":{payloadJson}}}");
             lock (Posted)
             {
-                var msg = Posted.Skip(before).Select(p => JsonDocument.Parse(p).RootElement.Clone()).First(e => e.GetProperty("id").GetString() == id);
+                var msg = Posted.Skip(before).Select(p => JsonDocument.Parse(p).RootElement.Clone()).First(e => e.TryGetProperty("id", out var mid) && mid.GetString() == id);
                 return msg;
             }
         }
@@ -164,6 +164,25 @@ public static class BridgeTests
             True(Directory.Exists(Path.Combine(r.Community2024, "ural")) && !Directory.Exists(Path.Combine(r.Community2020, "ural")), "удалён пакет только нужного симулятора");
             Eq("Недопустимое имя папки: «../x».", Err(await r.Ask("installed.remove", "{\"folder\":\"../x\",\"sim\":\"MSFS2024\"}")));
             Eq(1, (await r.Ask("installed.list")).GetProperty("payload").GetArrayLength());
+        });
+
+        A("мост: список установленного приходит без размеров, размер догоняет событием installed.size", async () =>
+        {
+            using var r = new Rig();
+            var d = Path.Combine(r.Community2024, "ural"); Directory.CreateDirectory(d);
+            File.WriteAllText(Path.Combine(d, "manifest.json"), "{\"title\":\"Ural\"}"); File.WriteAllBytes(Path.Combine(d, "x.bin"), new byte[4000]);
+            await r.Ask("settings.setPath", $"{{\"sim\":\"MSFS2024\",\"path\":{JsonSerializer.Serialize(r.Community2024)}}}");
+            var item = (await r.Ask("installed.list")).GetProperty("payload")[0];
+            Eq(-1L, item.GetProperty("sizeBytes").GetInt64());
+            JsonElement? ev = null;
+            for (var i = 0; i < 200 && ev is null; i++)
+            {
+                lock (r.Posted) ev = r.Posted.Select(p => JsonDocument.Parse(p).RootElement.Clone()).FirstOrDefault(e => e.GetProperty("type").GetString() == "installed.size");
+                if (ev.GetValueOrDefault().ValueKind == JsonValueKind.Undefined) { ev = null; Thread.Sleep(25); }
+            }
+            True(ev is not null, "событие размера");
+            var pl = ev!.Value.GetProperty("payload");
+            Eq("ural", pl.GetProperty("folder").GetString()); Eq("MSFS2024", pl.GetProperty("sim").GetString()); True(pl.GetProperty("sizeBytes").GetInt64() >= 4000);
         });
 
         A("мост: внешние ссылки — только http и https", async () =>

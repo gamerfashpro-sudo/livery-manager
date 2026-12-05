@@ -11,6 +11,7 @@ import { Downloads } from './screens/Downloads';
 import { Favorites } from './screens/Favorites';
 import { Installed } from './screens/Installed';
 import { Settings } from './screens/Settings';
+import { Trending } from './screens/Trending';
 import { DetailsPanel } from './screens/DetailsPanel';
 
 export function App() {
@@ -39,6 +40,7 @@ export function App() {
           </div>
           {screen !== 'catalog' && (
             <div className="screen" {...({ inert: selected ? '' : undefined } as object)}>
+              {screen === 'trending' && <Trending onOpen={setSelected} />}
               {screen === 'favorites' && <Favorites onOpen={setSelected} onGoCatalog={() => navigate('catalog')} />}
               {screen === 'downloads' && <Downloads onOpen={setSelected} onGoCatalog={() => navigate('catalog')} />}
               {screen === 'installed' && <Installed onOpen={setSelected} onGoCatalog={() => navigate('catalog')} />}

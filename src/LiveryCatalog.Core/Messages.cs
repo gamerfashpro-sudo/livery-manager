@@ -36,6 +36,7 @@ public static class Messages
         ["net.http"] = ("flightsim.to ответил ошибкой (HTTP {0}).", "flightsim.to returned an error (HTTP {0})."),
         ["net.fail"] = ("Нет связи с flightsim.to: {0}", "Couldn't reach flightsim.to: {0}"),
         ["err.internal"] = ("Внутренняя ошибка ({0}). Подробности записаны в журнал.", "Internal error ({0}). Details were written to the log."),
+        ["net.httpMsg"] = ("flightsim.to ответил ошибкой (HTTP {0}): {1}", "flightsim.to returned an error (HTTP {0}): {1}"),
         ["dl.noUrl"] = ("flightsim.to не вернул ссылку на файл.", "flightsim.to didn't return a download link."),
         ["dl.premium"] = ("Этот файл доступен только по подписке или лимит скачиваний исчерпан. Откройте страницу аддона на сайте.",
                           "This file requires a subscription or your download limit is reached. Open the add-on page on the site."),

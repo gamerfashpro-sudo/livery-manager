@@ -3,7 +3,7 @@
 export type Sim = 'MSFS2020' | 'MSFS2024';
 export type SimFilter = 'all' | Sim;
 // Фильтр каталога. Карточка может быть и «other» (например, избранное или загрузка из другой категории сайта)
-export type Category = 'livery' | 'aircraftMod' | 'aircraft';
+export type Category = 'livery' | 'aircraftMod' | 'aircraft' | 'utility';
 export type CardCategory = Category | 'other';
 // Значения совпадают с сортировками сайта: popular, trending, newest, updated, most_downloaded, rating, most_liked
 export type SortKey = 'popular' | 'trending' | 'newest' | 'updated' | 'downloads' | 'rating' | 'liked';
@@ -114,7 +114,7 @@ export interface InstalledPackage {
   title: string;
   sim: Sim;
   version: string | null;   // null, если у пакета нет данных (поставлен не через приложение)
-  sizeBytes: number;
+  sizeBytes: number;        // -1 — ещё считается, значение придёт событием installed.size
   addonId: string | null;   // id на flightsim.to, если известен
 }
 
@@ -161,6 +161,14 @@ export type OutMessage =
   | { type: 'link.open'; payload: { url: string } };
 
 // Запросы с ответом: тип → [аргумент, результат]
+// Раздел «Тренды» сайта: тренд за последние days дней, категория и страница (с 0)
+export interface TrendingQuery {
+  days: number;
+  category: Category | 'all';
+  page: number;
+  pageSize: number;
+}
+
 export interface AccountStatus {
   loggedIn: boolean;
   name: string | null;
@@ -169,6 +177,7 @@ export interface AccountStatus {
 export interface RequestMap {
   'catalog.query': [CatalogQuery, CatalogPage];
   'catalog.facets': [void, CatalogFacets];
+  'catalog.trending': [TrendingQuery, CatalogPage];
   'favorites.list': [void, AddonCard[]]; // новые сверху
   // slug нужен сайту в адресе запроса вместе с id (files/detail?id=&slug=)
   'addon.details': [{ id: string; slug: string }, AddonDetails];
@@ -195,4 +204,7 @@ export interface RequestMap {
 
 // События C# → интерфейс (приходят без id запроса)
 // card — для id, которых интерфейс ещё не видел (например, загрузка, начатая до перезапуска)
-export type InEvent = { type: 'download.state'; payload: { id: string; state: DownloadState; card?: AddonCard } };
+export type InEvent =
+  | { type: 'download.state'; payload: { id: string; state: DownloadState; card?: AddonCard } }
+  // Размер папки в Community считается долго, поэтому приходит позже списка
+  | { type: 'installed.size'; payload: { sim: Sim; folder: string; sizeBytes: number } };

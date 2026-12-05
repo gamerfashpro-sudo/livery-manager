@@ -18,7 +18,16 @@ public sealed class FlightsimDownloadSource : IDownloadSource
             var root = await _client.GetJsonAsync($"/backend/files/download?id={Uri.EscapeDataString(addonId)}&attachment={fileId}", ct);
             return DownloadResponse.Parse(root);
         }
-        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        catch (SiteHttpException e) when (e.UpSell) { throw new UserException("dl.premium"); }
+        catch (SiteHttpException e) when (e.SiteMessage is { } m && (m.Contains("turnstile", StringComparison.OrdinalIgnoreCase) || m.Contains("captcha", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new UserException("dl.captcha");
+        }
+        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Unauthorized)
+        {
+            throw new UserException("dl.login");
+        }
+        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Forbidden && (e is not SiteHttpException { SiteMessage.Length: > 0 }))
         {
             throw new UserException("dl.login");
         }

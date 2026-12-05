@@ -26,7 +26,7 @@ public static class CatalogTests
     // Страница сайта из 11 карточек с id подряд: 1..11, 12..22 и т. д. Так видно, какой кусок вырезан.
     private static JsonElement ServerPage(string url, int total = 100)
     {
-        var page = int.Parse(System.Text.RegularExpressions.Regex.Match(url, @"[?&]page=(\d+)").Groups[1].Value);
+        var pm = System.Text.RegularExpressions.Regex.Match(url, @"[?&]page=(\d+)"); var page = pm.Success ? int.Parse(pm.Groups[1].Value) : 1;
         var items = Enumerable.Range(0, 11).Select(i =>
         {
             var id = (page - 1) * 11 + i + 1;
@@ -177,6 +177,77 @@ public static class CatalogTests
             True(msg.GetProperty("ok").GetBoolean(), posted.Single());
             Eq(2, msg.GetProperty("payload").GetProperty("items").GetArrayLength());
             True(c.Urls.Single().Contains("sort=newest"));
+        });
+
+        Test("Category: «утилиты» опознаются, фильтр и «все» включают их", () =>
+        {
+            Eq(CardCategory.Utility, FlightsimMapper.MapCategory("utilities"));
+            Eq("utilities", SearchParams.CategorySlug("utility"));
+            True(SearchParams.AllCategories.Split(',').Contains("utilities"));
+            var u = SearchParams.Build(Q(cat: "utility"), 1);
+            True(u.Contains("cat=utilities"), u);
+            Eq("\"utility\"", System.Text.Json.JsonSerializer.Serialize(CardCategory.Utility, LiveryCatalog.Core.Contract.Json.Options));
+            Eq(CardCategory.Utility, FlightsimMapper.MapList(Fixture("list.json")).Items.First(c => c.Title == "Toolbar Pushback").Category);
+        });
+
+        Test("Trending: адрес как у блока трендов сайта; страница 2 — page=2; без категории cat нет", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            var svc = new CatalogService(c);
+            svc.TrendingAsync(new TrendingQuery(7, "all", 0, 24)).GetAwaiter().GetResult();
+            Eq("/backend/files/trending?days=7&limit=24&recent=1", c.Urls[0]);
+            svc.TrendingAsync(new TrendingQuery(30, "livery", 1, 24)).GetAwaiter().GetResult();
+            Eq("/backend/files/trending?days=30&limit=24&cat=liveries&page=2&recent=1", c.Urls[1]);
+        });
+
+        Test("Trending: порядок и цифры сайта не меняются, hasMore по общему числу или по полной странице", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u, total: 100) };
+            var r = new CatalogService(c).TrendingAsync(new TrendingQuery(7, "all", 0, 11)).GetAwaiter().GetResult();
+            Seq(Enumerable.Range(1, 11).Select(x => x.ToString()), r.Items.Select(i => i.Id));
+            Eq(10L, r.Items[0].Downloads);
+            True(r.HasMore); Eq(100, r.Total);
+
+            var noMeta = new FakeClient { Reply = _ => Json("{\"data\":[{\"id\":1,\"title\":\"a\",\"slug\":\"a\",\"author\":{\"name\":\"x\"}}]}") };
+            var r2 = new CatalogService(noMeta).TrendingAsync(new TrendingQuery(7, "all", 0, 24)).GetAwaiter().GetResult();
+            True(!r2.HasMore, "в ответе меньше полной страницы — это конец");
+        });
+
+        Test("Trending: маршрут моста", () =>
+        {
+            var posted = new List<string>();
+            var router = new BridgeRouter(m => { lock (posted) posted.Add(m); }, _ => { });
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            BridgeWiring.RegisterCatalog(router, new CatalogService(c));
+            router.HandleAsync("{\"type\":\"catalog.trending\",\"id\":\"1\",\"payload\":{\"days\":7,\"category\":\"all\",\"page\":0,\"pageSize\":11}}").GetAwaiter().GetResult();
+            var msg = JsonDocument.Parse(posted.Single()).RootElement;
+            True(msg.GetProperty("ok").GetBoolean(), posted.Single()); Eq(11, msg.GetProperty("payload").GetProperty("items").GetArrayLength());
+        });
+
+        Test("Facets: все страницы подкатегорий до meta.total, дубли отбрасываются, сортировка по названию", () =>
+        {
+            string Page(int p) => p switch
+            {
+                1 => "{\"data\":[{\"name\":\"Zlin Z-50\",\"slug\":\"z50\"},{\"name\":\"Boeing 737\",\"slug\":\"b737\"}],\"meta\":{\"total\":3}}",
+                2 => "{\"data\":[{\"name\":\"Airbus A320\",\"slug\":\"a320\"},{\"name\":\"Boeing 737\",\"slug\":\"b737\"}],\"meta\":{\"total\":3}}",
+                _ => "{\"data\":[],\"meta\":{\"total\":3}}",
+            };
+            var c = new FakeClient { Reply = u => Json(Page(int.Parse(System.Text.RegularExpressions.Regex.Match(u, @"page=(\d+)").Groups[1].Value))) };
+            var f = new CatalogService(c).FacetsAsync().GetAwaiter().GetResult();
+            Seq(new[] { "a320", "b737", "z50" }, f.Aircraft.Select(x => x.Value));
+            True(c.Urls.All(u => u.Contains("parent_id=1") && !u.Contains("sort=")), string.Join(" ", c.Urls));
+            Eq(2, c.Urls.Count, "после достижения meta.total дальше не ходим");
+        });
+
+        Test("Facets: пустой ответ не кэшируется, следующий вызов пробует снова; чужая форма пишется в журнал", () =>
+        {
+            var log = new List<string>(); var n = 0;
+            var c = new FakeClient { Reply = _ => { n++; return Json("{\"data\":[{\"x\":1}]}"); } };
+            var svc = new CatalogService(c, log: log.Add);
+            Eq(0, svc.FacetsAsync().GetAwaiter().GetResult().Aircraft.Length);
+            var first = n; svc.FacetsAsync().GetAwaiter().GetResult();
+            True(n > first, "повторный запрос");
+            True(log.Any(l => l.Contains("неожиданной формы")), string.Join("|", log));
         });
     }
 }

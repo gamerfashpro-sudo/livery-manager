@@ -18,6 +18,7 @@ public static class BridgeWiring
     private sealed record StartArg(string Id, AddonCard Card, int[] FileIds, Sim Sim);
     private sealed record IdArg(string Id);
     private sealed record StateEvent(string Id, DownloadState State, AddonCard? Card);
+    private sealed record SizeEvent(Sim Sim, string Folder, long SizeBytes);
     private sealed record DetectResult(AppSettings Settings, Sim[] Found);
 
     /// <summary>Только http и https: адрес приходит из интерфейса, а значит и из текста чужого описания.</summary>
@@ -26,6 +27,7 @@ public static class BridgeWiring
 
     public static void RegisterLocal(BridgeRouter r, SettingsService settings, FavoritesService favorites, InstalledService installed, IHostUi ui, Action<string>? log = null)
     {
+        installed.SizeReady = (sim, folder, size) => r.Emit("installed.size", new SizeEvent(sim, folder, size));
         r.Command("window.minimize", () => ui.WindowCommand("minimize"));
         r.Command("window.maximizeToggle", () => ui.WindowCommand("maximizeToggle"));
         r.Command("window.close", () => ui.WindowCommand("close"));
@@ -53,6 +55,7 @@ public static class BridgeWiring
     {
         r.Request<CatalogQuery, CatalogPage>("catalog.query", q => catalog.QueryAsync(q));
         r.Request("catalog.facets", () => catalog.FacetsAsync());
+        r.Request<TrendingQuery, CatalogPage>("catalog.trending", q => catalog.TrendingAsync(q));
         r.Request<DetailsArg, AddonDetails>("addon.details", a => catalog.DetailsAsync(a.Id, a.Slug));
         r.Request<CommentsArg, CommentsPage>("addon.comments", a => catalog.CommentsAsync(a.Id, a.Slug, a.Page));
         r.Request<FilesArg, AddonFile[]>("addon.files", a => catalog.FilesAsync(a.Id));

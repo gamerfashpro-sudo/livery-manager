@@ -33,6 +33,28 @@ public sealed class CatalogService
         return new CatalogPage(items, total, (long)(Math.Max(0, q.Page) + 1) * Math.Max(1, q.PageSize) < total);
     }
 
+    /// <summary>
+    /// Раздел «Тренды» сайта: files/trending?days=&limit=&cat=&page=&recent=1 — те же параметры, что у блока трендов на главной сайта.
+    /// Страница у сайта своего размера, поэтому берём limit = размер страницы интерфейса.
+    /// </summary>
+    public async Task<CatalogPage> TrendingAsync(TrendingQuery q, CancellationToken ct = default)
+    {
+        var size = Math.Clamp(q.PageSize, 1, 48);
+        var page = Math.Max(0, q.Page) + 1;
+        var parts = new List<string> { $"days={Math.Clamp(q.Days, 1, 365)}", $"limit={size}" };
+        if (SearchParams.CategorySlug(q.Category) is { } cat && q.Category is not ("all" or "")) parts.Add("cat=" + Uri.EscapeDataString(cat));
+        if (page > 1) parts.Add("page=" + page);
+        parts.Add("recent=1");
+
+        var res = FlightsimMapper.MapList(await _client.GetJsonAsync("/backend/files/trending?" + string.Join("&", parts), ct));
+        _onCards?.Invoke(res.Items);
+        // Если сайт не прислал общее число, считаем, что дальше есть страница, пока эта заполнена целиком
+        var hasMore = res.Total > res.Items.Length && res.Total > 0
+            ? (long)page * size < res.Total
+            : res.Items.Length >= size;
+        return new CatalogPage(res.Items, Math.Max(res.Total, (page - 1) * size + res.Items.Length), hasMore);
+    }
+
     public async Task<AddonDetails> DetailsAsync(string id, string slug, CancellationToken ct = default)
     {
         var root = await _client.GetJsonAsync($"/backend/files/detail?id={Uri.EscapeDataString(id)}&slug={Uri.EscapeDataString(slug)}", ct);
@@ -55,33 +77,38 @@ public sealed class CatalogService
         root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("id", out _) && root.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object ? d : root;
 
     /// <summary>
-    /// Список самолётов для фильтра. Источник — подкатегории раздела «Liveries» (parent_id=1).
-    /// Форма ответа fetch-subcategories не подтверждена, поэтому разбор терпимый, а при любой ошибке фильтр остаётся пустым, а не ломает каталог.
+    /// Список самолётов для фильтра: подкатегории раздела «Liveries» (fetch-subcategories?parent_id=1), как на сайте.
+    /// Сайт отдаёт их страницами; идём по страницам, пока не получим всё (meta.total) или пока не перестанут появляться новые.
+    /// Форма элементов подтверждена только по коду сайта, поэтому разбор терпимый, а при ошибке фильтр остаётся пустым, а не ломает каталог.
     /// </summary>
     public async Task<CatalogFacets> FacetsAsync(CancellationToken ct = default)
     {
         await _facetGate.WaitAsync(ct);
         try
         {
-            if (_facets != null && DateTime.UtcNow - _facetsAt < TimeSpan.FromHours(6)) return _facets;
+            if (_facets != null && _facets.Aircraft.Length > 0 && DateTime.UtcNow - _facetsAt < TimeSpan.FromHours(6)) return _facets;
             try
             {
                 var found = new Dictionary<string, FacetItem>(StringComparer.OrdinalIgnoreCase);
-                for (var page = 1; page <= 20; page++)
+                for (var page = 1; page <= 100; page++)
                 {
-                    var root = await _client.GetJsonAsync($"/backend/search/fetch-subcategories?parent_id=1&sort=name&page={page}&per_page=100", ct);
-                    var before = found.Count;
+                    var root = await _client.GetJsonAsync($"/backend/search/fetch-subcategories?parent_id=1&page={page}&per_page=100", ct);
+                    var before = found.Count; var seen = 0;
                     foreach (var it in Items(root))
                     {
+                        seen++;
                         var label = it.Str("name", it.Str("title", it.Str("label")));
                         var value = it.Str("slug", it.Str("value"));
                         if (label.Length > 0 && value.Length > 0) found.TryAdd(value, new FacetItem(value, label));
+                        else if (seen == 1) _log("Подкатегория неожиданной формы: " + it.GetRawText()[..Math.Min(300, it.GetRawText().Length)]);
                     }
-                    if (found.Count == before) break; // новых нет — страницы кончились
+                    var total = root.TryGetProperty("meta", out var meta) ? meta.Int("total", meta.Int("total_count", 0)) : 0;
+                    if (found.Count == before || seen == 0 || (total > 0 && found.Count >= total)) break;
                 }
-                _facets = new CatalogFacets(found.Values.OrderBy(f => f.Label, StringComparer.OrdinalIgnoreCase).ToArray());
-                _facetsAt = DateTime.UtcNow;
-                return _facets;
+                var result = new CatalogFacets(found.Values.OrderBy(f => f.Label, StringComparer.OrdinalIgnoreCase).ToArray());
+                _log($"Самолётов в фильтре: {result.Aircraft.Length}");
+                if (result.Aircraft.Length > 0) { _facets = result; _facetsAt = DateTime.UtcNow; } // пустой результат не кэшируем
+                return result;
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

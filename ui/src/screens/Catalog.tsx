@@ -44,7 +44,8 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
 
   useEffect(() => {
     request('catalog.facets', undefined).then((f) => setAircraftList(f.aircraft)).catch(() => {});
-    request('catalog.query', { ...DEFAULTS, page: 0, pageSize: 1 })
+    // «Популярное на этой неделе» — первый в трендах за неделю, как на сайте
+    request('catalog.trending', { days: 7, category: 'all', page: 0, pageSize: 1 })
       .then((r) => {
         const top = r.items[0] ?? null;
         setSpotlight(top);
@@ -94,14 +95,14 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
 
   const categoryOptions = useMemo(() => [
     { value: 'all' as const, label: t('filter.any') },
-    ...(['livery', 'aircraftMod', 'aircraft'] as Category[]).map((c) => ({ value: c, label: t(`category.${c}`) })),
+    ...(['livery', 'aircraftMod', 'aircraft', 'utility'] as Category[]).map((c) => ({ value: c, label: t(`category.${c}`) })),
   ], [t]);
   const aircraftOptions = useMemo(() => [
     { value: 'all', label: t('filter.anyAircraft') },
     ...aircraftList,
   ], [aircraftList, t]);
   const sortOptions = useMemo(
-    () => (['popular', 'trending', 'newest', 'updated', 'downloads', 'rating', 'liked'] as SortKey[]).map((s) => ({ value: s, label: t(`sort.${s}`) })),
+    () => (['popular', 'newest', 'updated', 'downloads', 'rating', 'liked'] as SortKey[]).map((s) => ({ value: s, label: t(`sort.${s}`) })),
     [t],
   );
 
@@ -144,7 +145,7 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
             ]}
           />
           <Select label={t('filter.category')} value={filters.category} options={categoryOptions} onChange={(v) => set('category', v)} />
-          <Select label={t('filter.aircraft')} value={filters.aircraft} options={aircraftOptions} onChange={(v) => set('aircraft', v)} />
+          <Select label={t('filter.aircraft')} value={filters.aircraft} options={aircraftOptions} onChange={(v) => set('aircraft', v)} searchPlaceholder={t('filter.aircraftSearch')} noResults={t('filter.noMatch')} />
           <Select label={t('filter.sort')} value={filters.sort} options={sortOptions} onChange={(v) => set('sort', v)} />
         </div>
         <div className="filterbar__status" aria-live="polite">

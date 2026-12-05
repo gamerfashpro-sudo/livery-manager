@@ -7,6 +7,20 @@ export const ru = {
   'nav.favorites': 'Избранное',
   'nav.installed': 'Установленное',
   'nav.downloads': 'Загрузки',
+  'nav.trending': 'Тренды',
+  'trending.title': 'Тренды',
+  'trending.sub': 'Что чаще всего скачивают на flightsim.to за выбранный период',
+  'trending.period': 'Период',
+  'trending.d1': 'Сутки',
+  'trending.d7': 'Неделя',
+  'trending.d30': 'Месяц',
+  'trending.rank': 'Место {n}',
+  'trending.errorTitle': 'Тренды не загрузились',
+  'trending.empty': 'За этот период в выбранной категории ничего нет.',
+  'filter.aircraftSearch': 'Найти самолёт',
+  'filter.noMatch': 'Ничего не найдено',
+  'inst.sizeCalc': 'считаем…',
+
   'nav.settings': 'Настройки',
 
   'window.minimize': 'Свернуть',
@@ -37,6 +51,7 @@ export const ru = {
   'category.livery': 'Ливреи',
   'category.aircraftMod': 'Модификации самолётов',
   'category.aircraft': 'Самолёты',
+  'category.utility': 'Утилиты',
 
   'sort.popular': 'Популярные',
   'sort.trending': 'В тренде',

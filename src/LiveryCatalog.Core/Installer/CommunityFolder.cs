@@ -26,7 +26,12 @@ public static class CommunityFolder
     }
 
     /// <summary>Пакеты в Community: папки с manifest.json. Название и версию берём из реестра, затем из манифеста.</summary>
-    public static List<InstalledPackage> List(Sim sim, string communityDir, InstallRegistry registry, CancellationToken ct = default)
+    /// <param name="withSizes">false — размеры не считаем (-1): подсчёт по большой папке Community может занять минуты, список нужен сразу</param>
+    /// <param name="cachedSize">известный размер по имени папки, если есть</param>
+    public const long UnknownSize = -1;
+
+    public static List<InstalledPackage> List(Sim sim, string communityDir, InstallRegistry registry, CancellationToken ct = default,
+        bool withSizes = true, Func<string, long?>? cachedSize = null)
     {
         var result = new List<InstalledPackage>();
         if (!Directory.Exists(communityDir)) return result;
@@ -42,7 +47,7 @@ public static class CommunityFolder
                 Title: reg?.Title is { Length: > 0 } t ? t : manifest.Title ?? folder,
                 Sim: sim,
                 Version: reg?.Version is { Length: > 0 } v ? v : manifest.Version,
-                SizeBytes: DirSize(dir, ct),
+                SizeBytes: cachedSize?.Invoke(dir) ?? (withSizes ? DirSize(dir, ct) : UnknownSize),
                 AddonId: reg?.AddonId));
         }
         return result;

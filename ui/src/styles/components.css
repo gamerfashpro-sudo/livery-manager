@@ -95,6 +95,20 @@
 .select__value { font-weight: 600; }
 .select__chev { color: var(--ink-3); }
 .select__btn[aria-expanded='true'] .select__chev { transform: rotate(180deg); }
+.select__pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 100%;
+  display: flex; flex-direction: column;
+  background: var(--glass-strong); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge-hi); border-radius: var(--r-card); box-shadow: var(--shadow-pop);
+  animation: pop-in var(--dur-fast) var(--ease-out);
+}
+.select__pop .select__list { position: static; border: 0; box-shadow: none; background: none; backdrop-filter: none; animation: none; max-height: 300px; min-width: 260px; }
+.select__search {
+  margin: 6px 6px 2px; height: 36px; padding: 0 12px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--glass-edge); font-size: var(--t-sm); color: inherit;
+}
+.select__search:focus-visible { outline: 2px solid var(--sodium); outline-offset: 1px; }
+.select__empty { padding: 10px 12px; color: var(--ink-3); font-size: var(--t-sm); }
 .select__list {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 100%; max-height: 320px; overflow-y: auto;
   margin: 0; padding: 4px; list-style: none; outline: 0;

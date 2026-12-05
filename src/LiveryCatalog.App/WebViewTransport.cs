@@ -105,7 +105,12 @@ public sealed class WebViewTransport : IFlightsimClient, IDisposable
         }
 
         if (res.Error != null) throw new HttpRequestException("сеть: " + res.Error);
-        if (res.Status is < 200 or > 299) throw new HttpRequestException("HTTP " + res.Status, null, (HttpStatusCode)res.Status);
+        if (res.Status is < 200 or > 299)
+        {
+            var ex = SiteHttpException.FromBody((HttpStatusCode)res.Status, res.Body);
+            _log($"HTTP {res.Status} на {pathAndQuery}: {ex.BodySnippet}"); // тело ответа объясняет причину отказа
+            throw ex;
+        }
         try
         {
             using var doc = JsonDocument.Parse(res.Body);

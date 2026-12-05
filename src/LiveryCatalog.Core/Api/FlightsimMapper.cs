@@ -14,6 +14,7 @@ public static class FlightsimMapper
         "liveries" => CardCategory.Livery,
         "aircraft-enhancements" => CardCategory.AircraftMod,
         "aircraft" => CardCategory.Aircraft,
+        "utilities" => CardCategory.Utility,
         _ => CardCategory.Other,
     };
 

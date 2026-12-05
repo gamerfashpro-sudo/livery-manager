@@ -8,6 +8,20 @@ export const en: Dict = {
   'nav.favorites': 'Favorites',
   'nav.installed': 'Installed',
   'nav.downloads': 'Downloads',
+  'nav.trending': 'Trending',
+  'trending.title': 'Trending',
+  'trending.sub': 'What people download most on flightsim.to over the chosen period',
+  'trending.period': 'Period',
+  'trending.d1': 'Day',
+  'trending.d7': 'Week',
+  'trending.d30': 'Month',
+  'trending.rank': 'Rank {n}',
+  'trending.errorTitle': 'Trending didn\'t load',
+  'trending.empty': 'Nothing in this category for this period.',
+  'filter.aircraftSearch': 'Find aircraft',
+  'filter.noMatch': 'No matches',
+  'inst.sizeCalc': 'calculating…',
+
   'nav.settings': 'Settings',
 
   'window.minimize': 'Minimize',
@@ -38,6 +52,7 @@ export const en: Dict = {
   'category.livery': 'Liveries',
   'category.aircraftMod': 'Aircraft mods',
   'category.aircraft': 'Aircraft',
+  'category.utility': 'Utilities',
 
   'sort.popular': 'Popular',
   'sort.trending': 'Trending',

@@ -30,13 +30,14 @@ public static class SearchParams
     };
 
     /// <summary>Фильтр «Все категории» — это только то, что нужно приложению, а не весь сайт.</summary>
-    public const string AllCategories = "liveries,aircraft-enhancements,aircraft";
+    public const string AllCategories = "liveries,aircraft-enhancements,aircraft,utilities";
 
     public static string? CategorySlug(string category) => category switch
     {
         "livery" => "liveries",
         "aircraftMod" => "aircraft-enhancements",
         "aircraft" => "aircraft",
+        "utility" => "utilities",
         "all" or "" => AllCategories,
         _ => null,
     };

@@ -4,6 +4,7 @@
 //   C# → UI:  { type: "response", id, ok, payload | error }  — ответ
 //             { type, payload }            — событие
 using System.Net.Http;
+using LiveryCatalog.Core.Api;
 using System.Text.Json;
 using LiveryCatalog.Core.Contract;
 
@@ -95,6 +96,7 @@ public static class ErrorText
         {
             case UserException u: return u.Message;
             case OperationCanceledException: return Messages.Get("op.cancelled");
+            case SiteHttpException s when s.SiteMessage is { Length: > 0 } text: return Messages.Get("net.httpMsg", (int)s.StatusCode!, text);
             case HttpRequestException h when h.StatusCode is { } code: return Messages.Get("net.http", (int)code);
             case HttpRequestException h: return Messages.Get("net.fail", h.Message);
             default:

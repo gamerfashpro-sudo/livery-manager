@@ -64,5 +64,45 @@ public static class AccountTests
             var broken = new FlightsimDownloadSource(new Client { Reply = _ => throw new HttpRequestException("x", null, HttpStatusCode.BadGateway) }, new HttpFileFetcher(new HttpClient()));
             Throws<HttpRequestException>(() => broken.ResolveAsync("42", 0, default).GetAwaiter().GetResult());
         });
+
+        Test("SiteHttpException: текст ошибки из тела, HTML и мусор дают только код", () =>
+        {
+            var e = SiteHttpException.FromBody(HttpStatusCode.BadRequest, "{\"error\":\"Turnstile token required\"}");
+            Eq("Turnstile token required", e.SiteMessage); Eq(HttpStatusCode.BadRequest, e.StatusCode!.Value);
+            Eq("nope", SiteHttpException.FromBody(HttpStatusCode.BadRequest, "{\"message\":\"nope\"}").SiteMessage);
+            Eq(null, SiteHttpException.FromBody(HttpStatusCode.Forbidden, "<html>Just a moment</html>").SiteMessage);
+            Eq(null, SiteHttpException.FromBody(HttpStatusCode.Forbidden, "").SiteMessage);
+            Eq(null, SiteHttpException.FromBody(HttpStatusCode.Forbidden, null).SiteMessage);
+            True(SiteHttpException.FromBody(HttpStatusCode.Forbidden, "{\"upSellModal\":true}").UpSell);
+            True(!SiteHttpException.FromBody(HttpStatusCode.Forbidden, "{\"upSellModal\":false}").UpSell);
+            Eq(300, SiteHttpException.FromBody(HttpStatusCode.BadRequest, "{\"error\":\"" + new string('x', 900) + "\"}").SiteMessage!.Length);
+        });
+
+        Test("ErrorText: код и текст сайта показываются вместе", () =>
+        {
+            Messages.Lang = "ru";
+            var withMsg = LiveryCatalog.Core.Bridge.ErrorText.From(SiteHttpException.FromBody(HttpStatusCode.BadRequest, "{\"error\":\"Invalid attachment\"}"));
+            True(withMsg.Contains("400") && withMsg.Contains("Invalid attachment"), withMsg);
+            var bare = LiveryCatalog.Core.Bridge.ErrorText.From(SiteHttpException.FromBody(HttpStatusCode.BadRequest, "<html/>"));
+            True(bare.Contains("400") && !bare.Contains(":"), bare);
+        });
+
+        Test("DownloadSource: ответы об ошибке — Premium, captcha, вход, текст сайта", () =>
+        {
+            string Code(HttpStatusCode st, string body)
+            {
+                var src = new FlightsimDownloadSource(new Client { Reply = _ => throw SiteHttpException.FromBody(st, body) }, new HttpFileFetcher(new HttpClient()));
+                try { src.ResolveAsync("1", 0, default).GetAwaiter().GetResult(); return "no-exception"; }
+                catch (UserException e) { return e.Code; }
+                catch (HttpRequestException) { return "http"; }
+            }
+            Eq("dl.premium", Code(HttpStatusCode.Forbidden, "{\"upSellModal\":true}"));
+            Eq("dl.premium", Code(HttpStatusCode.BadRequest, "{\"upsellModal\":{\"a\":1},\"error\":\"limit\"}"));
+            Eq("dl.captcha", Code(HttpStatusCode.BadRequest, "{\"error\":\"Turnstile verification failed\"}"));
+            Eq("dl.login", Code(HttpStatusCode.Unauthorized, "{}"));
+            Eq("dl.login", Code(HttpStatusCode.Forbidden, "<html/>"));
+            Eq("http", Code(HttpStatusCode.BadRequest, "{\"error\":\"Invalid attachment\"}")); // текст сайта дойдёт до пользователя через ErrorText
+            Eq("http", Code(HttpStatusCode.Forbidden, "{\"error\":\"Account not verified\"}"));
+        });
     }
 }

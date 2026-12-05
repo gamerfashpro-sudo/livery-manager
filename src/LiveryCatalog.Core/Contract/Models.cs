@@ -14,7 +14,7 @@ public sealed class CamelEnumConverter : JsonStringEnumConverter
 public enum Sim { MSFS2020, MSFS2024 }
 
 [JsonConverter(typeof(CamelEnumConverter))]
-public enum CardCategory { Livery, AircraftMod, Aircraft, Other }
+public enum CardCategory { Livery, AircraftMod, Aircraft, Utility, Other }
 
 [JsonConverter(typeof(CamelEnumConverter))]
 public enum SortKey { Popular, Trending, Newest, Updated, Downloads, Rating, Liked }
@@ -77,6 +77,7 @@ public sealed record CommentsPage(Comment[] Items, int Page, int TotalPages, int
 public sealed record AddonFile(int Id, string Title, string FileName, long SizeBytes, string Version);
 
 public sealed record CatalogQuery(string Search, string Sim, string Category, string Aircraft, SortKey Sort, int Page, int PageSize);
+public sealed record TrendingQuery(int Days, string Category, int Page, int PageSize);
 public sealed record CatalogPage(AddonCard[] Items, int Total, bool HasMore);
 public sealed record FacetItem(string Value, string Label);
 public sealed record CatalogFacets(FacetItem[] Aircraft);

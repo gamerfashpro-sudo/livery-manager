@@ -34,7 +34,7 @@ public static class MapperTests
             Eq("15033", c.Id); Eq("toolbar-pushback", c.Slug); Eq("AmbitiousPilots", c.Author);
             Eq("https://cdn.flightsim.to/images/22/toolbar-pushback-iCK7W.jpg?width=500", c.ThumbnailUrl);
             Seq(new[] { Sim.MSFS2020, Sim.MSFS2024 }, c.Sims);
-            Eq(CardCategory.Other, c.Category, "utilities"); Eq("", c.Aircraft, "baseProduct = null");
+            Eq(CardCategory.Utility, c.Category, "utilities"); Eq("", c.Aircraft, "baseProduct = null");
             Eq(805691L, c.Downloads); Eq(4.7, c.Rating); Eq((long)Math.Round(8.66 * 1048576), c.SizeBytes);
             True(c.UpdatedAt.StartsWith("2024-12-20"), c.UpdatedAt);
         });

@@ -1,11 +1,11 @@
 // Заголовок окна (без рамки) и сайдбар.
 import type { ReactNode } from 'react';
-import { Download, HardDrive, Heart, LayoutGrid, Minus, Settings, Square, X } from 'lucide-react';
+import { Download, Flame, HardDrive, Heart, LayoutGrid, Minus, Settings, Square, X } from 'lucide-react';
 import { send } from '../bridge/bridge';
 import { useI18n, type Lang, type TKey } from '../i18n';
 import { useDownloads } from '../state/downloads';
 
-export type Screen = 'catalog' | 'favorites' | 'installed' | 'downloads' | 'settings';
+export type Screen = 'catalog' | 'trending' | 'favorites' | 'installed' | 'downloads' | 'settings';
 
 export function TitleBar() {
   const { t, lang, setLang } = useI18n();
@@ -51,6 +51,7 @@ function TailMark() {
 
 const NAV: { id: Screen; key: TKey; icon: ReactNode }[] = [
   { id: 'catalog', key: 'nav.catalog', icon: <LayoutGrid size={21} /> },
+  { id: 'trending', key: 'nav.trending', icon: <Flame size={21} /> },
   { id: 'favorites', key: 'nav.favorites', icon: <Heart size={21} /> },
   { id: 'installed', key: 'nav.installed', icon: <HardDrive size={21} /> },
   { id: 'downloads', key: 'nav.downloads', icon: <Download size={21} /> },

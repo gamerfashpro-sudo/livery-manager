@@ -1,8 +1,8 @@
 // Установленное: пакеты из папки Community. Удаление — только после подтверждения.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpCircle, HardDrive, Loader2, Trash2 } from 'lucide-react';
-import { request } from '../bridge/bridge';
-import type { AddonCard, InstalledPackage, SimFilter } from '../bridge/types';
+import { on, request } from '../bridge/bridge';
+import type { AddonCard, InstalledPackage, Sim, SimFilter } from '../bridge/types';
 import { useI18n } from '../i18n';
 import { useDownloads } from '../state/downloads';
 import { useToast } from '../state/toast';
@@ -53,7 +53,15 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
       (sim === 'all' || p.sim === sim) && (!q || `${p.title} ${p.folder}`.toLowerCase().includes(q)));
   }, [list, query, sim]);
 
-  const total = useMemo(() => (list ?? []).reduce((a, p) => a + p.sizeBytes, 0), [list]);
+  // Размеры считаются в фоне (в большом Community это минуты): список показываем сразу, цифры дописываются по мере готовности
+  useEffect(() => on((m) => {
+    if (m.type !== 'installed.size') return;
+    const e = m.payload as { sim: Sim; folder: string; sizeBytes: number };
+    setList((l) => l && l.map((p) => (p.folder === e.folder && p.sim === e.sim ? { ...p, sizeBytes: e.sizeBytes } : p)));
+  }), []);
+
+  const sizesPending = (list ?? []).some((p) => p.sizeBytes < 0);
+  const total = useMemo(() => (list ?? []).reduce((a, p) => a + Math.max(0, p.sizeBytes), 0), [list]);
 
   return (
     <div className="content">
@@ -61,7 +69,7 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
         <div>
           <h1 className="page-title">{t('inst.title')}</h1>
           {list && list.length > 0 && (
-            <p className="page-sub num">{t('inst.count', { count: list.length })} · {t('inst.total', { size: fmtBytes(total) })}</p>
+            <p className="page-sub num">{t('inst.count', { count: list.length })} · {sizesPending ? t('inst.sizeCalc') : t('inst.total', { size: fmtBytes(total) })}</p>
           )}
         </div>
         {list && list.length > 0 && (
@@ -127,7 +135,7 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
                 </div>
                 <dl className="row__meta num">
                   <div><dt>{t('details.version')}</dt><dd>{p.version ?? '—'}</dd></div>
-                  <div><dt>{t('details.size')}</dt><dd>{fmtBytes(p.sizeBytes)}</dd></div>
+                  <div><dt>{t('details.size')}</dt><dd>{p.sizeBytes < 0 ? '…' : fmtBytes(p.sizeBytes)}</dd></div>
                 </dl>
                 <div className="row__state">
                   {hasUpdate && card
