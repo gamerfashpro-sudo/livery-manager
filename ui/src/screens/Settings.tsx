@@ -1,0 +1,205 @@
+// Настройки: папки Community, язык, кэш изображений.
+import { useEffect, useId, useRef, useState } from 'react';
+import { AlertCircle, Check, FolderOpen, Loader2, ScanSearch, Trash2, X } from 'lucide-react';
+import type { Sim } from '../bridge/types';
+import { useI18n, type Lang } from '../i18n';
+import { useSettings } from '../state/settings';
+import { useToast } from '../state/toast';
+import { Button, ErrorState, Segmented } from '../components/ui';
+
+export function Settings() {
+  const { t, lang, setLang, fmtBytes } = useI18n();
+  const st = useSettings();
+  const toast = useToast();
+  const [detecting, setDetecting] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  if (!st.settings) {
+    return (
+      <div className="content">
+        <h1 className="page-title">{t('set.title')}</h1>
+        {st.loadError
+          ? (
+            <div className="screen--center page-empty">
+              <ErrorState
+                title={t('set.errorTitle')} text={t('set.errorText')} detail={st.loadError}
+                action={<Button variant="primary" onClick={st.reload}>{t('error.retry')}</Button>}
+              />
+            </div>
+          )
+          : <div className="set-skeleton skeleton" aria-busy role="status"><span className="visually-hidden">{t('set.loading')}</span></div>}
+      </div>
+    );
+  }
+  const s = st.settings;
+
+  const detect = async () => {
+    setDetecting(true);
+    try {
+      const found = await st.detect();
+      toast(found.length
+        ? { kind: 'success', title: t('set.detectFound'), text: found.map((f) => (f === 'MSFS2024' ? 'MSFS 2024' : 'MSFS 2020')).join(', ') }
+        : { kind: 'error', title: t('set.detectNone'), text: t('set.detectNoneText') });
+    } catch (e) {
+      toast({ kind: 'error', title: t('set.detectNone'), text: e instanceof Error ? e.message : String(e) });
+    } finally { setDetecting(false); }
+  };
+
+  const clearCache = async () => {
+    const before = s.imageCacheBytes;
+    setClearing(true);
+    try {
+      await st.clearImageCache();
+      toast({ kind: 'success', title: t('set.cacheCleared'), text: t('set.cacheFreed', { size: fmtBytes(before) }) });
+    } catch (e) {
+      toast({ kind: 'error', title: t('set.cacheFailed'), text: e instanceof Error ? e.message : String(e) });
+    } finally { setClearing(false); }
+  };
+
+  return (
+    <div className="content">
+      <header className="page-head">
+        <h1 className="page-title">{t('set.title')}</h1>
+      </header>
+
+      <div className="set">
+        <section className="set__card glass" aria-labelledby="set-paths">
+          <div className="set__head">
+            <div>
+              <h2 id="set-paths" className="set__h">{t('set.paths')}</h2>
+              <p className="set__hint">{t('set.pathsHint')}</p>
+            </div>
+            <Button variant="glass" icon={detecting ? <Loader2 size={16} className="spin" /> : <ScanSearch size={16} />} disabled={detecting} onClick={detect}>
+              {t('set.detect')}
+            </Button>
+          </div>
+          <PathField sim="MSFS2024" required value={s.community2024} />
+          <PathField sim="MSFS2020" value={s.community2020} />
+          {s.community2024 && s.community2020 && (
+            <div className="set__row set__row--sub">
+              <div>
+                <h3 id="set-pref" className="set__h set__h--sub">{t('set.preferred')}</h3>
+                <p className="set__hint">{t('set.preferredHint')}</p>
+              </div>
+              <Segmented<Sim>
+                label={t('set.preferred')} value={s.preferredSim} onChange={(v) => { st.setPreferredSim(v).catch(() => {}); }}
+                options={[{ value: 'MSFS2024', label: 'MSFS 2024' }, { value: 'MSFS2020', label: 'MSFS 2020' }]}
+              />
+            </div>
+          )}
+        </section>
+
+        <section className="set__card glass" aria-labelledby="set-lang">
+          <div className="set__row">
+            <div>
+              <h2 id="set-lang" className="set__h">{t('set.language')}</h2>
+              <p className="set__hint">{t('set.languageHint')}</p>
+            </div>
+            <Segmented<Lang>
+              label={t('lang.label')} value={lang} onChange={setLang}
+              options={[{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }]}
+            />
+          </div>
+        </section>
+
+        <section className="set__card glass" aria-labelledby="set-cache">
+          <div className="set__row">
+            <div>
+              <h2 id="set-cache" className="set__h">{t('set.cache')}</h2>
+              <p className="set__hint num">{t('set.cacheHint', { size: fmtBytes(s.imageCacheBytes) })}</p>
+            </div>
+            <Button
+              variant="glass" icon={clearing ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
+              disabled={clearing || s.imageCacheBytes === 0} onClick={clearCache}
+            >
+              {t('set.cacheClear')}
+            </Button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function PathField({ sim, value, required }: { sim: Sim; value: string | null; required?: boolean }) {
+  const { t } = useI18n();
+  const st = useSettings();
+  const id = useId();
+  const year = sim === 'MSFS2024' ? '2024' : '2020';
+  const [draft, setDraft] = useState(value ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const editing = useRef(false);
+
+  // Значение изменилось снаружи (автопоиск, выбор папки) — подтягиваем в поле
+  useEffect(() => { if (!editing.current) setDraft(value ?? ''); }, [value]);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 2200);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+
+  const commit = async (raw: string) => {
+    const next = raw.trim();
+    if (next === (value ?? '')) { setError(''); return; }
+    if (required && !next) { setError(t('set.pathRequired')); return; }
+    setBusy(true); setError('');
+    try {
+      await st.setPath(sim, next || null);
+      setSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  };
+
+  const browse = async () => {
+    setError('');
+    try {
+      const picked = await st.pickFolder(sim);
+      if (picked) { setDraft(picked); await commit(picked); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const clear = () => { setDraft(''); void commit(''); };
+
+  return (
+    <div className="path">
+      <div className="path__label">
+        <label htmlFor={id}>{t('set.pathFor', { year })}</label>
+        <span className={`tag ${required ? 'tag--req' : ''}`}>{required ? t('set.required') : t('set.optional')}</span>
+      </div>
+      <div className="path__row">
+        <input
+          id={id} className={`path__input num ${error ? 'is-bad' : ''}`} type="text" spellCheck={false} value={draft}
+          placeholder={t('set.pathPlaceholder')} disabled={busy}
+          aria-invalid={!!error} aria-describedby={error ? `${id}-err` : undefined}
+          onFocus={() => { editing.current = true; }}
+          onChange={(e) => { setDraft(e.target.value); setError(''); }}
+          onBlur={() => { editing.current = false; void commit(draft); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); else if (e.key === 'Escape') { setDraft(value ?? ''); setError(''); } }}
+        />
+        <Button variant="glass" icon={busy ? <Loader2 size={16} className="spin" /> : <FolderOpen size={16} />} disabled={busy} onClick={browse}>
+          {t('set.browse')}
+        </Button>
+        {/* Слот под «×» есть у обоих полей, чтобы «Обзор…» стояли в один столбец */}
+        <span className="path__slot">
+          {!required && value && (
+            <button className="icon-btn" aria-label={t('set.pathClear', { year })} title={t('set.pathClear', { year })} disabled={busy} onClick={clear}>
+              <X size={18} />
+            </button>
+          )}
+        </span>
+      </div>
+      <p className="path__status" aria-live="polite">
+        {error
+          ? <span id={`${id}-err`} className="path__err" role="alert"><AlertCircle size={15} aria-hidden /> {error}</span>
+          : saved
+            ? <span className="path__ok"><Check size={15} aria-hidden /> {t('set.saved')}</span>
+            : !value && <span className="muted">{required ? t('set.notSetRequired') : t('set.notSet')}</span>}
+      </p>
+    </div>
+  );
+}

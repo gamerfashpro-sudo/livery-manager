@@ -1,0 +1,182 @@
+using System.Text.Json;
+using LiveryCatalog.Core.Api;
+using LiveryCatalog.Core.Bridge;
+using LiveryCatalog.Core.Contract;
+using LiveryCatalog.Core.Services;
+using static LiveryCatalog.Tests.T;
+
+namespace LiveryCatalog.Tests;
+
+public static class CatalogTests
+{
+    private sealed class FakeClient : IFlightsimClient
+    {
+        public List<string> Urls = new();
+        public Func<string, JsonElement> Reply = _ => throw new InvalidOperationException("нет ответа");
+        public Task<JsonElement> GetJsonAsync(string pathAndQuery, CancellationToken ct = default)
+        {
+            lock (Urls) Urls.Add(pathAndQuery);
+            try { return Task.FromResult(Reply(pathAndQuery)); }
+            catch (Exception e) { return Task.FromException<JsonElement>(e); }
+        }
+    }
+
+    private static JsonElement Json(string s) { using var d = JsonDocument.Parse(s); return d.RootElement.Clone(); }
+
+    // Страница сайта из 11 карточек с id подряд: 1..11, 12..22 и т. д. Так видно, какой кусок вырезан.
+    private static JsonElement ServerPage(string url, int total = 100)
+    {
+        var page = int.Parse(System.Text.RegularExpressions.Regex.Match(url, @"[?&]page=(\d+)").Groups[1].Value);
+        var items = Enumerable.Range(0, 11).Select(i =>
+        {
+            var id = (page - 1) * 11 + i + 1;
+            return $"{{\"id\":{id},\"title\":\"T{id}\",\"slug\":\"t{id}\",\"author\":{{\"name\":\"A\"}},\"categorySlug\":\"liveries\",\"simulator\":\"MSFS2020/24\",\"baseProduct\":\"Plane\",\"thumbnail\":\"https://x/{id}.jpg?width=500\",\"rating\":4.5,\"ratingCount\":2,\"downloads\":10,\"size\":\"1 MB\",\"version\":\"1.0\",\"isPremium\":false,\"isNew\":false,\"link\":\"https://flightsim.to/file/{id}/t{id}\",\"createdAt\":\"2025-01-01T00:00:00Z\",\"updatedAt\":\"2025-01-02T00:00:00Z\"}}";
+        });
+        return Json($"{{\"data\":[{string.Join(",", items)}],\"meta\":{{\"total\":{total},\"page\":{page},\"perPage\":11,\"totalPages\":{(total + 10) / 11}}}}}");
+    }
+
+    private static CatalogQuery Q(int page = 0, int size = 24, string search = "", string sim = "all", string cat = "all", string aircraft = "all", SortKey sort = SortKey.Popular) =>
+        new(search, sim, cat, aircraft, sort, page, size);
+
+    public static void Register()
+    {
+        Test("Catalog: страница 24 из страниц сайта по 11 — нужные страницы и ровный срез", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            var res = new CatalogService(c).QueryAsync(Q(page: 1)).GetAwaiter().GetResult();
+            // start=24 → сайт 3..5, пропустить 2: id 25..48
+            Eq(24, res.Items.Length);
+            Eq("25", res.Items[0].Id); Eq("48", res.Items[^1].Id);
+            Seq(new[] { 3, 4, 5 }, c.Urls.Select(u => int.Parse(System.Text.RegularExpressions.Regex.Match(u, @"page=(\d+)").Groups[1].Value)).OrderBy(x => x));
+            Eq(100, res.Total);
+            True(res.HasMore);
+        });
+
+        Test("Catalog: последняя страница — hasMore=false", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u, total: 30) };
+            var res = new CatalogService(c).QueryAsync(Q(page: 1)).GetAwaiter().GetResult();
+            True(!res.HasMore, "24..30 — последняя страница");
+        });
+
+        Test("Catalog: фильтры попадают в адрес и экранируются", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            new CatalogService(c).QueryAsync(Q(size: 5, search: "boeing & co ж", sim: "MSFS2024", cat: "livery", aircraft: "a320", sort: SortKey.Downloads)).GetAwaiter().GetResult();
+            var u = c.Urls.Single();
+            True(u.StartsWith("/backend/search/fetch-addons?"), u);
+            True(u.Contains("sort=most_downloaded"), u);
+            True(u.Contains("q=boeing%20%26%20co%20%D0%B6"), u);
+            True(u.Contains("cat=liveries"), u);
+            True(u.Contains("sim=msfs2024"), u);
+            True(u.Contains("product=a320"), u);
+            True(u.Contains("per_page=11"), u);
+        });
+
+        Test("Catalog: «все» не добавляет лишних параметров, кроме набора категорий приложения", () =>
+        {
+            var u = SearchParams.Build(Q(), 1);
+            True(!u.Contains("sim="), u); True(!u.Contains("product="), u); True(!u.Contains("q="), u);
+            True(u.Contains("cat=liveries%2Caircraft-enhancements%2Caircraft"), u);
+        });
+
+        Test("Catalog: имена параметров меняются в одном месте", () =>
+        {
+            var u = SearchParams.Build(Q(search: "x"), 2, new SearchParamNames(Search: "search", Page: "p"));
+            True(u.Contains("search=x") && u.Contains("p=2") && !u.Contains("q=x"), u);
+        });
+
+        Test("Catalog: все семь сортировок отправляют разные значения", () =>
+        {
+            var vals = Enum.GetValues<SortKey>().Select(SearchParams.SortValue).ToArray();
+            Eq(vals.Length, vals.Distinct().Count());
+        });
+
+        Test("Catalog: ошибка сайта доходит до вызывающего", () =>
+        {
+            var c = new FakeClient { Reply = _ => throw new HttpRequestException("boom", null, System.Net.HttpStatusCode.Forbidden) };
+            Throws<HttpRequestException>(() => new CatalogService(c).QueryAsync(Q()).GetAwaiter().GetResult(), "boom");
+        });
+
+        Test("Catalog: onCards получает карточки каждой выдачи", () =>
+        {
+            var seen = new List<string>();
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            new CatalogService(c, onCards: cards => seen.AddRange(cards.Select(x => x.Id))).QueryAsync(Q(size: 3)).GetAwaiter().GetResult();
+            Seq(new[] { "1", "2", "3" }, seen);
+        });
+
+        Test("Catalog: details — адрес с id и slug, разбор настоящего ответа", () =>
+        {
+            var c = new FakeClient { Reply = _ => Fixture("detail.json") };
+            var d = new CatalogService(c).DetailsAsync("15033", "toolbar pushback").GetAwaiter().GetResult();
+            Eq("/backend/files/detail?id=15033&slug=toolbar%20pushback", c.Urls.Single());
+            True(d.Images.Length > 0 && d.DescriptionHtml.Length > 0);
+        });
+
+        Test("Catalog: details — ответ в обёртке data тоже разбирается", () =>
+        {
+            var inner = Fixture("detail.json");
+            var wrapped = Json("{\"data\":" + inner.GetRawText() + "}");
+            True(CatalogService.Unwrap(wrapped).TryGetProperty("id", out _));
+            True(CatalogService.Unwrap(inner).TryGetProperty("id", out _));
+        });
+
+        Test("Catalog: комментарии — страница интерфейса 0 это страница сайта 1", () =>
+        {
+            var c = new FakeClient { Reply = _ => Fixture("comments.json") };
+            var svc = new CatalogService(c);
+            var p = svc.CommentsAsync("5", "s", 0).GetAwaiter().GetResult();
+            True(c.Urls[0].Contains("page=1") && c.Urls[0].Contains("slug=s") && c.Urls[0].Contains("sort=desc"), c.Urls[0]);
+            svc.CommentsAsync("5", "s", 2).GetAwaiter().GetResult();
+            True(c.Urls[1].Contains("page=3"), c.Urls[1]);
+            True(p.Items.Length > 0);
+        });
+
+        Test("Catalog: файлы — attachments", () =>
+        {
+            var c = new FakeClient { Reply = _ => Fixture("attachments.json") };
+            var files = new CatalogService(c).FilesAsync("77").GetAwaiter().GetResult();
+            Eq("/backend/files/attachments?id=77", c.Urls.Single());
+            True(files.Length > 0);
+        });
+
+        Test("Catalog: список самолётов — разбор и кэш", () =>
+        {
+            var c = new FakeClient
+            {
+                Reply = u => u.Contains("page=1")
+                    ? Json("{\"data\":[{\"name\":\"Boeing 737\",\"slug\":\"b737\"},{\"name\":\"Airbus A320\",\"slug\":\"a320\"}]}")
+                    : Json("{\"data\":[]}")
+            };
+            var svc = new CatalogService(c);
+            var f = svc.FacetsAsync().GetAwaiter().GetResult();
+            Seq(new[] { "a320", "b737" }, f.Aircraft.Select(x => x.Value)); // отсортировано по названию
+            var calls = c.Urls.Count;
+            svc.FacetsAsync().GetAwaiter().GetResult();
+            Eq(calls, c.Urls.Count, "второй вызов берётся из кэша");
+        });
+
+        Test("Catalog: список самолётов — при ошибке пустой, каталог не ломается", () =>
+        {
+            var log = new List<string>();
+            var c = new FakeClient { Reply = _ => throw new HttpRequestException("403") };
+            var f = new CatalogService(c, log: log.Add).FacetsAsync().GetAwaiter().GetResult();
+            Eq(0, f.Aircraft.Length);
+            True(log.Count == 1, "ошибка записана в журнал");
+        });
+
+        Test("Catalog: маршруты регистрируются и отвечают через мост", () =>
+        {
+            var posted = new List<string>();
+            var router = new BridgeRouter(m => { lock (posted) posted.Add(m); }, _ => { });
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            BridgeWiring.RegisterCatalog(router, new CatalogService(c));
+            router.HandleAsync("{\"type\":\"catalog.query\",\"id\":\"1\",\"payload\":{\"search\":\"\",\"sim\":\"all\",\"category\":\"all\",\"aircraft\":\"all\",\"sort\":\"newest\",\"page\":0,\"pageSize\":2}}").GetAwaiter().GetResult();
+            var msg = JsonDocument.Parse(posted.Single()).RootElement;
+            True(msg.GetProperty("ok").GetBoolean(), posted.Single());
+            Eq(2, msg.GetProperty("payload").GetProperty("items").GetArrayLength());
+            True(c.Urls.Single().Contains("sort=newest"));
+        });
+    }
+}

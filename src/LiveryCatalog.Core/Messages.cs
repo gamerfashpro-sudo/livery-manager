@@ -1,0 +1,66 @@
+// Тексты ошибок, которые C# показывает пользователю. Язык переключается вместе с интерфейсом.
+namespace LiveryCatalog.Core;
+
+public static class Messages
+{
+    public static string Lang { get; set; } = "ru";
+
+    private static readonly Dictionary<string, (string ru, string en)> Table = new()
+    {
+        ["archive.rar"] = ("Архив в формате RAR. Такие архивы пока не поддерживаются, распакуйте его вручную в папку Community.",
+                           "The archive is RAR. This format isn't supported yet; extract it into the Community folder manually."),
+        ["archive.7z"] = ("Архив в формате 7z. Такие архивы пока не поддерживаются, распакуйте его вручную в папку Community.",
+                          "The archive is 7z. This format isn't supported yet; extract it into the Community folder manually."),
+        ["archive.unknown"] = ("Скачанный файл не похож на ZIP-архив.", "The downloaded file doesn't look like a ZIP archive."),
+        ["archive.corrupt"] = ("Архив повреждён или скачан не полностью: {0}", "The archive is damaged or incomplete: {0}"),
+        ["archive.unsafe"] = ("В архиве есть путь, который выходит за пределы папки установки: «{0}». Установка остановлена.",
+                              "The archive contains a path that escapes the install folder: “{0}”. Installation stopped."),
+        ["archive.tooBig"] = ("Распакованный размер архива ({0}) выглядит ненормально большим. Установка остановлена.",
+                              "The extracted size of the archive ({0}) looks abnormally large. Installation stopped."),
+        ["archive.tooMany"] = ("В архиве слишком много файлов ({0}). Установка остановлена.", "The archive has too many files ({0}). Installation stopped."),
+        ["disk.noSpace"] = ("Не хватает места на диске: нужно {0}, свободно {1}.", "Not enough disk space: need {0}, {1} free."),
+        ["pkg.none"] = ("В архиве нет пакета для MSFS (нет файла manifest.json), поэтому в Community он не ставится.",
+                        "The archive has no MSFS package (no manifest.json), so it isn't installed into Community."),
+        ["pkg.ptp"] = ("Этот аддон ставится не копированием в Community, а импортом файла .ptp через OC3. Откройте архив и следуйте инструкции автора.",
+                       "This add-on isn't installed by copying into Community; its .ptp file is imported with OC3. Open the archive and follow the author's instructions."),
+        ["pkg.layoutMissing"] = ("В пакете «{0}» нет layout.json, симулятор может его не увидеть.", "Package “{0}” has no layout.json; the simulator may not see it."),
+        ["install.busy"] = ("Не удалось заменить папку «{0}»: она занята другой программой. Закройте симулятор и повторите.",
+                            "Couldn't replace the folder “{0}”: it is in use. Close the simulator and try again."),
+        ["install.io"] = ("Не удалось записать файлы в Community: {0}", "Couldn't write files into Community: {0}"),
+        ["path.missing"] = ("Папка не найдена: {0}", "Folder not found: {0}"),
+        ["path.notCommunity"] = ("Нужна папка с названием Community.", "The folder must be named Community."),
+        ["path.notWritable"] = ("В эту папку нельзя записывать: {0}", "This folder isn't writable: {0}"),
+        ["path.empty"] = ("Укажите путь к папке Community.", "Enter the path to the Community folder."),
+        ["path.notSet"] = ("Папка Community для этого симулятора не задана в настройках.", "The Community folder for this simulator isn't set in Settings."),
+        ["op.cancelled"] = ("Отменено.", "Cancelled."),
+        ["net.http"] = ("flightsim.to ответил ошибкой (HTTP {0}).", "flightsim.to returned an error (HTTP {0})."),
+        ["net.fail"] = ("Нет связи с flightsim.to: {0}", "Couldn't reach flightsim.to: {0}"),
+        ["err.internal"] = ("Внутренняя ошибка ({0}). Подробности записаны в журнал.", "Internal error ({0}). Details were written to the log."),
+        ["dl.noUrl"] = ("flightsim.to не вернул ссылку на файл.", "flightsim.to didn't return a download link."),
+        ["dl.premium"] = ("Этот файл доступен только по подписке или лимит скачиваний исчерпан. Откройте страницу аддона на сайте.",
+                          "This file requires a subscription or your download limit is reached. Open the add-on page on the site."),
+        ["dl.captcha"] = ("Сайт просит пройти проверку. Откройте страницу аддона и нажмите Download там.",
+                          "The site asks for a verification. Open the add-on page and press Download there."),
+        ["dl.refused"] = ("flightsim.to отказал в скачивании: {0}", "flightsim.to refused the download: {0}"),
+        ["dl.login"] = ("Для скачивания нужно войти на flightsim.to: Настройки → Аккаунт → Войти.",
+                        "You need to sign in to flightsim.to to download: Settings → Account → Sign in."),
+        ["dl.badFile"] = ("Не выбран ни один файл для скачивания.", "No file selected for download."),
+        ["dl.htmlInstead"] = ("Вместо файла пришла веб-страница. Возможно, нужно войти на flightsim.to.", "A web page came back instead of a file. You may need to sign in to flightsim.to."),
+        ["remove.badName"] = ("Недопустимое имя папки: «{0}».", "Invalid folder name: “{0}”."),
+        ["remove.missing"] = ("Папки «{0}» уже нет в Community.", "The folder “{0}” is no longer in Community."),
+        ["remove.busy"] = ("Не удалось удалить «{0}»: {1}", "Couldn't remove “{0}”: {1}"),
+    };
+
+    public static string Get(string key, params object[] args)
+    {
+        var s = Table.TryGetValue(key, out var t) ? (Lang == "en" ? t.en : t.ru) : key;
+        return args.Length == 0 ? s : string.Format(s, args);
+    }
+}
+
+/// <summary>Ошибка с понятным пользователю текстом. Code нужен тестам и журналу.</summary>
+public sealed class UserException : Exception
+{
+    public string Code { get; }
+    public UserException(string code, params object[] args) : base(Messages.Get(code, args)) => Code = code;
+}

@@ -1,0 +1,75 @@
+/*
+  Дизайн-токены «тёмное стекло».
+  Идея: окно терминала ночью — перрон под натриевыми прожекторами.
+  Один акцент — натриевый янтарь прожекторов перрона.
+*/
+:root {
+  /* Цвет */
+  --night: #0d1828;            /* ночной перрон, база под фото */
+  --night-deep: #081120;
+  --ink: #edf1f7;              /* основной текст */
+  --ink-2: #aab7c9;            /* вторичный */
+  --ink-3: #8794a9;            /* третичный, ≥4.5:1 на стекле */
+  --sodium: #f0a940;           /* акцент */
+  --sodium-ink: #1d1304;       /* текст на акценте */
+  --sodium-soft: rgba(240, 169, 64, 0.16);
+  --success: #74d9a8;
+  --danger: #ff7a6e;
+
+  /* Стекло */
+  --glass: rgba(16, 28, 47, 0.6);
+  --glass-strong: rgba(11, 21, 37, 0.82);
+  --glass-hover: rgba(28, 44, 70, 0.66);
+  --glass-edge: rgba(196, 218, 255, 0.13);
+  --glass-edge-hi: rgba(226, 238, 255, 0.24);
+  --glass-blur: blur(22px) saturate(140%);
+  --glass-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+
+  /* Скругления: иерархия, а не одно на всё */
+  --r-panel: 18px;
+  --r-card: 14px;
+  --r-control: 10px;
+  --r-badge: 5px;
+  --r-pill: 999px;
+
+  /* Тени — глубокие и синие, не серые */
+  --shadow-float: 0 18px 50px -18px rgba(2, 8, 20, 0.85);
+  --shadow-pop: 0 24px 60px -12px rgba(2, 8, 20, 0.9), 0 0 0 1px var(--glass-edge);
+
+  /* Отступы (шаг 4) */
+  --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
+  --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+
+  /* Типографика: Unbounded — широкий, как надпись на фюзеляже; Onest — текст */
+  --font-display: 'Unbounded', 'Segoe UI', sans-serif;
+  --font-text: 'Onest', 'Segoe UI', sans-serif;
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 15px;
+  --t-lg: 18px;
+  --t-xl: 24px;
+  --t-2xl: 32px;
+  --t-3xl: 44px;
+
+  /* Пропорция превью в карточках. Картинки обрезаются под неё (cover); галерея показывает их целиком.
+     Когда будут видны реальные фото flightsim.to — меняется здесь одной строкой. */
+  --media-ratio: 16 / 9;
+
+  /* Каркас окна */
+  --titlebar-h: 40px;
+  --sidebar-w: 96px;
+
+  /* Движение */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-med: 260ms;
+  --dur-slow: 900ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+    --dur-slow: 0ms;
+  }
+}

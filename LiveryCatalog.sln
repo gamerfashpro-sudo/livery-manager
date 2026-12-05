@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{C5ADA2D2-B115-4889-981B-DA171305DC2B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LiveryCatalog.Core", "src\LiveryCatalog.Core\LiveryCatalog.Core.csproj", "{E9B56AEA-B65A-49D3-B908-BBEFC192AF3C}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{9357235D-8EB5-4474-9D09-EE0D373E8476}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LiveryCatalog.Tests", "tests\LiveryCatalog.Tests\LiveryCatalog.Tests.csproj", "{8758E3CF-B408-49EE-8858-73104D5C23AD}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{E9B56AEA-B65A-49D3-B908-BBEFC192AF3C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E9B56AEA-B65A-49D3-B908-BBEFC192AF3C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E9B56AEA-B65A-49D3-B908-BBEFC192AF3C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E9B56AEA-B65A-49D3-B908-BBEFC192AF3C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8758E3CF-B408-49EE-8858-73104D5C23AD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8758E3CF-B408-49EE-8858-73104D5C23AD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8758E3CF-B408-49EE-8858-73104D5C23AD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8758E3CF-B408-49EE-8858-73104D5C23AD}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{E9B56AEA-B65A-49D3-B908-BBEFC192AF3C} = {C5ADA2D2-B115-4889-981B-DA171305DC2B}
+		{8758E3CF-B408-49EE-8858-73104D5C23AD} = {9357235D-8EB5-4474-9D09-EE0D373E8476}
+	EndGlobalSection
+EndGlobal

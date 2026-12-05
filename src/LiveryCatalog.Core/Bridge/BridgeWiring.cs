@@ -1,0 +1,77 @@
+// Какой запрос интерфейса какому сервису отдаётся.
+using LiveryCatalog.Core.Contract;
+using LiveryCatalog.Core.Services;
+
+namespace LiveryCatalog.Core.Bridge;
+
+public static class BridgeWiring
+{
+    private sealed record SimArg(Sim Sim);
+    private sealed record PathArg(Sim Sim, string? Path);
+    private sealed record LangArg(string Lang);
+    private sealed record ToggleArg(string Id, bool Favorite, AddonCard Card);
+    private sealed record RemoveArg(string Folder, Sim Sim);
+    private sealed record UrlArg(string Url);
+    private sealed record DetailsArg(string Id, string Slug);
+    private sealed record CommentsArg(string Id, string Slug, int Page);
+    private sealed record FilesArg(string Id);
+    private sealed record StartArg(string Id, AddonCard Card, int[] FileIds, Sim Sim);
+    private sealed record IdArg(string Id);
+    private sealed record StateEvent(string Id, DownloadState State, AddonCard? Card);
+    private sealed record DetectResult(AppSettings Settings, Sim[] Found);
+
+    /// <summary>Только http и https: адрес приходит из интерфейса, а значит и из текста чужого описания.</summary>
+    public static bool IsSafeExternalUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp);
+
+    public static void RegisterLocal(BridgeRouter r, SettingsService settings, FavoritesService favorites, InstalledService installed, IHostUi ui, Action<string>? log = null)
+    {
+        r.Command("window.minimize", () => ui.WindowCommand("minimize"));
+        r.Command("window.maximizeToggle", () => ui.WindowCommand("maximizeToggle"));
+        r.Command("window.close", () => ui.WindowCommand("close"));
+        r.Command<LangArg>("settings.setLanguage", a => settings.SetLanguage(a.Lang));
+        r.Command<UrlArg>("link.open", a =>
+        {
+            if (IsSafeExternalUrl(a.Url)) ui.OpenUrl(a.Url);
+            else log?.Invoke("link.open отклонён: " + a.Url);
+        });
+        r.Command<ToggleArg>("favorites.toggle", a => favorites.Toggle(a.Id, a.Favorite, a.Card));
+
+        r.Request("settings.get", () => Task.FromResult(settings.Get()));
+        r.Request<PathArg, AppSettings>("settings.setPath", a => Task.Run(() => settings.SetPath(a.Sim, a.Path)));
+        r.Request<SimArg, AppSettings>("settings.setPreferredSim", a => Task.FromResult(settings.SetPreferredSim(a.Sim)));
+        r.Request<SimArg, string?>("settings.pickFolder", a => settings.PickFolderAsync(a.Sim));
+        r.Request("settings.detect", () => Task.Run(() => { var (s, f) = settings.Detect(); return new DetectResult(s, f); }));
+        r.Request("settings.clearImageCache", () => Task.Run(settings.ClearImageCache));
+        r.Request("favorites.list", () => Task.FromResult(favorites.List()));
+        r.Request("installed.list", () => installed.ListAsync());
+        r.Request<RemoveArg>("installed.remove", a => installed.RemoveAsync(a.Folder, a.Sim));
+    }
+
+    /// <summary>Запросы, которым нужен сайт flightsim.to.</summary>
+    public static void RegisterCatalog(BridgeRouter r, CatalogService catalog)
+    {
+        r.Request<CatalogQuery, CatalogPage>("catalog.query", q => catalog.QueryAsync(q));
+        r.Request("catalog.facets", () => catalog.FacetsAsync());
+        r.Request<DetailsArg, AddonDetails>("addon.details", a => catalog.DetailsAsync(a.Id, a.Slug));
+        r.Request<CommentsArg, CommentsPage>("addon.comments", a => catalog.CommentsAsync(a.Id, a.Slug, a.Page));
+        r.Request<FilesArg, AddonFile[]>("addon.files", a => catalog.FilesAsync(a.Id));
+    }
+
+    /// <summary>Событие смены состояния загрузки для интерфейса. Передайте его в DownloadManager как emit.</summary>
+    public static Action<string, DownloadState, AddonCard?> StateEmitter(BridgeRouter r) =>
+        (id, state, card) => r.Emit("download.state", new StateEvent(id, state, card));
+
+    public static void RegisterDownloads(BridgeRouter r, DownloadManager downloads)
+    {
+        r.Request("downloads.states", () => Task.FromResult(downloads.States()));
+        r.Command<StartArg>("download.start", a => downloads.Start(a.Id, a.Card, a.FileIds, a.Sim));
+        r.Command<IdArg>("download.cancel", a => downloads.Cancel(a.Id));
+    }
+
+    public static void RegisterAccount(BridgeRouter r, AccountService account)
+    {
+        r.Request("account.status", () => account.StatusAsync());
+        r.Request("account.login", () => account.LoginAsync());
+    }
+}

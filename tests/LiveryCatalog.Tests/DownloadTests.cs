@@ -1,0 +1,377 @@
+using System.IO.Compression;
+using System.Net;
+using System.Text.Json;
+using LiveryCatalog.Core;
+using LiveryCatalog.Core.Api;
+using LiveryCatalog.Core.Contract;
+using LiveryCatalog.Core.Installer;
+using LiveryCatalog.Core.Services;
+using static LiveryCatalog.Tests.T;
+
+namespace LiveryCatalog.Tests;
+
+public static class DownloadTests
+{
+    private sealed class NoUi : IHostUi
+    {
+        public Task<string?> PickFolderAsync(Sim sim) => Task.FromResult<string?>(null);
+        public void OpenUrl(string url) { }
+        public void WindowCommand(string c) { }
+    }
+
+    private sealed class FakeSource : IDownloadSource
+    {
+        public Func<string, int, byte[]> Content = (_, _) => throw new InvalidOperationException();
+        public Func<string, int, Task>? BeforeResolve;
+        public Func<CancellationToken, Task>? DuringFetch;
+        public List<string> Resolved = new();
+        public int ActiveFetches, MaxActiveFetches;
+        public async Task<DownloadTicket> ResolveAsync(string addonId, int fileId, CancellationToken ct)
+        {
+            if (BeforeResolve != null) await BeforeResolve(addonId, fileId);
+            lock (Resolved) Resolved.Add($"{addonId}/{fileId}");
+            return new DownloadTicket($"https://cdn/{addonId}/{fileId}", null);
+        }
+        public async Task FetchAsync(DownloadTicket t, string dest, IProgress<(long, long?)> progress, CancellationToken ct)
+        {
+            var now = Interlocked.Increment(ref ActiveFetches);
+            lock (this) MaxActiveFetches = Math.Max(MaxActiveFetches, now);
+            try
+            {
+                var parts = t.Url.Split('/'); var data = Content(parts[^2], int.Parse(parts[^1]));
+                progress.Report((data.Length / 2, data.Length));
+                if (DuringFetch != null) await DuringFetch(ct);
+                await File.WriteAllBytesAsync(dest, data, ct);
+                progress.Report((data.Length, data.Length));
+            }
+            finally { Interlocked.Decrement(ref ActiveFetches); }
+        }
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        public string Root = Path.Combine(Path.GetTempPath(), "lc-test-" + Guid.NewGuid().ToString("N"));
+        public string Community24 => Path.Combine(Root, "MSFS24", "Packages", "Community");
+        public string Community20 => Path.Combine(Root, "MSFS20", "Packages", "Community");
+        public FakeSource Source = new();
+        public SettingsService Settings; public InstallRegistry Registry; public DownloadManager Mgr;
+        public List<(string id, string kind, double? pct, string? msg)> Events = new();
+
+        public Rig(int maxParallel = 2)
+        {
+            Directory.CreateDirectory(Community24); Directory.CreateDirectory(Community20);
+            Settings = new SettingsService(new JsonStore<StoredSettings>(Path.Combine(Root, "app", "settings.json")), new SimLocator(_ => null, _ => false, _ => null), new NoUi());
+            Settings.SetPath(Sim.MSFS2024, Community24); Settings.SetPath(Sim.MSFS2020, Community20);
+            Registry = new InstallRegistry(Path.Combine(Root, "app", "installed.json"));
+            Mgr = new DownloadManager(Source, new PackageInstaller(), Registry, Settings,
+                (id, st, _) => { lock (Events) Events.Add((id, st.Kind, st.Percent, st.Message)); },
+                Path.Combine(Root, "tmp"), maxParallel: maxParallel);
+        }
+
+        public static byte[] Zip(params (string name, string content)[] files)
+        {
+            using var ms = new MemoryStream();
+            using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                foreach (var (n, c) in files) { var e = z.CreateEntry(n); using var w = new StreamWriter(e.Open()); w.Write(c); }
+            return ms.ToArray();
+        }
+        public static byte[] Pkg(string folder, string title = "x") =>
+            Zip(($"{folder}/manifest.json", $"{{\"title\":\"{title}\"}}"), ($"{folder}/layout.json", "{}"), ($"{folder}/a.txt", "a"));
+
+        public string[] Kinds(string id) { lock (Events) return Events.Where(e => e.id == id).Select(e => e.kind).ToArray(); }
+        public void Dispose() { try { Directory.Delete(Root, true); } catch { } }
+    }
+
+    private static AddonCard Card(string id, string title = "Livery A", string version = "1.0") => new(
+        id, "slug-" + id, title, "Author", "https://x/t.jpg", new[] { Sim.MSFS2024 }, CardCategory.Livery, "A320",
+        10, 4.5, 3, 1000, version, false, false, "2025-01-01T00:00:00Z");
+
+    private static void Wait(Rig r) => r.Mgr.WhenIdle().GetAwaiter().GetResult();
+
+    public static void Register()
+    {
+        Test("Download: успех — очередь, загрузка, распаковка, установлено; папка и запись в реестре", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Pkg("livery-a");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024);
+            Wait(r);
+            var kinds = r.Kinds("1");
+            Eq("queued", kinds[0]); Eq("installed", kinds[^1]);
+            True(kinds.Contains("downloading") && kinds.Contains("extracting"), string.Join(",", kinds));
+            True(File.Exists(Path.Combine(r.Community24, "livery-a", "manifest.json")));
+            var e = r.Registry.FindByAddon(Sim.MSFS2024, "1");
+            True(e != null, "запись в реестре"); Eq("livery-a", e!.Folder); Eq("1.0", e.Version);
+            True(!Directory.Exists(Path.Combine(r.Root, "tmp")) || !Directory.GetFileSystemEntries(Path.Combine(r.Root, "tmp")).Any(), "временные файлы убраны");
+        });
+
+        Test("Download: прогресс идёт вверх и не превышает 100", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Pkg("p");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var pcts = r.Events.Where(e => e.kind == "downloading").Select(e => e.pct!.Value).ToArray();
+            True(pcts.Length > 0 && pcts.All(p => p is >= 0 and <= 100), string.Join(",", pcts));
+            True(pcts.SequenceEqual(pcts.OrderBy(x => x)), "не убывает");
+        });
+
+        Test("Download: два файла — оба ставятся, процент делится между ними, в реестре оба id файлов", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, f) => Rig.Pkg(f == 0 ? "main-pack" : "config-pack");
+            r.Mgr.Start("5", Card("5"), new[] { 0, 2 }, Sim.MSFS2024); Wait(r);
+            Eq("installed", r.Kinds("5")[^1]);
+            True(Directory.Exists(Path.Combine(r.Community24, "main-pack")) && Directory.Exists(Path.Combine(r.Community24, "config-pack")));
+            var e = r.Registry.Find(Sim.MSFS2024, "config-pack")!;
+            Seq(new[] { 0, 2 }, e.FileIds);
+            var p = r.Events.Where(x => x.kind == "downloading").Select(x => x.pct!.Value).ToArray();
+            True(p.Any(v => v <= 50) && p.Any(v => v > 50), "второй файл идёт во второй половине шкалы: " + string.Join(",", p));
+            Seq(new[] { "0", "2" }, r.Source.Resolved.Select(s => s.Split('/')[1]));
+        });
+
+        Test("Download: ставит в Community выбранного симулятора", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Pkg("only20");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2020); Wait(r);
+            True(Directory.Exists(Path.Combine(r.Community20, "only20")) && !Directory.Exists(Path.Combine(r.Community24, "only20")));
+            Eq(Sim.MSFS2020, r.Registry.FindByAddon(Sim.MSFS2020, "1")!.Sim);
+        });
+
+        Test("Download: не архив — ошибка с понятным текстом, ничего не установлено, временные файлы убраны", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => System.Text.Encoding.UTF8.GetBytes("<html>login</html>");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var last = r.Events.Last(); Eq("error", last.kind);
+            True(last.msg!.Contains("ZIP"), last.msg);
+            Eq(0, Directory.GetDirectories(r.Community24).Length);
+            Eq(0, r.Registry.All().Count);
+        });
+
+        Test("Download: нет пути Community — ошибка, а не падение", () =>
+        {
+            using var r = new Rig();
+            r.Settings.SetPath(Sim.MSFS2020, null);
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2020); Wait(r);
+            Eq("error", r.Events.Last().kind);
+            True(r.Events.Last().msg!.Contains("Community"));
+            Eq(0, r.Source.Resolved.Count, "до сайта дело не дошло");
+        });
+
+        Test("Download: сайт отказал (Premium) — текст ошибки из ответа сайта", () =>
+        {
+            using var r = new Rig();
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.premium");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            True(r.Events.Last().msg!.Contains("подписк"), r.Events.Last().msg);
+        });
+
+        Test("Download: ошибка сети — текст из ErrorText, повтор после ошибки разрешён и проходит", () =>
+        {
+            using var r = new Rig();
+            var fail = true;
+            r.Source.BeforeResolve = (_, _) => fail ? throw new HttpRequestException("x", null, HttpStatusCode.ServiceUnavailable) : Task.CompletedTask;
+            r.Source.Content = (_, _) => Rig.Pkg("p");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            True(r.Events.Last().msg!.Contains("503"), r.Events.Last().msg);
+            fail = false;
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            Eq("installed", r.Events.Last().kind);
+        });
+
+        Test("Download: отмена во время загрузки — idle, ничего не установлено, без хвостов", () =>
+        {
+            using var r = new Rig();
+            var started = new TaskCompletionSource();
+            r.Source.Content = (_, _) => Rig.Pkg("p");
+            r.Source.DuringFetch = async ct => { started.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); };
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024);
+            started.Task.GetAwaiter().GetResult();
+            r.Mgr.Cancel("1"); Wait(r);
+            Eq("idle", r.Events.Last().kind);
+            Eq(0, Directory.GetDirectories(r.Community24).Length);
+            Eq(0, r.Mgr.States().Length, "отменённая загрузка не висит в списке");
+        });
+
+        Test("Download: CancelAll останавливает все идущие загрузки", () =>
+        {
+            using var r = new Rig(maxParallel: 3);
+            var started = new CountdownEvent(3);
+            r.Source.Content = (id, _) => Rig.Pkg("p" + id);
+            r.Source.DuringFetch = async ct => { started.Signal(); await Task.Delay(Timeout.Infinite, ct); };
+            for (var i = 1; i <= 3; i++) r.Mgr.Start(i.ToString(), Card(i.ToString()), new[] { 0 }, Sim.MSFS2024);
+            started.Wait(TimeSpan.FromSeconds(10));
+            r.Mgr.CancelAll(); Wait(r);
+            for (var i = 1; i <= 3; i++) Eq("idle", r.Kinds(i.ToString())[^1]);
+            Eq(0, Directory.GetDirectories(r.Community24).Length);
+        });
+
+        Test("Download: повторный Start для идущей загрузки игнорируется", () =>
+        {
+            using var r = new Rig();
+            var gate = new TaskCompletionSource();
+            r.Source.Content = (_, _) => Rig.Pkg("p");
+            r.Source.DuringFetch = _ => gate.Task;
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024);
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024);
+            gate.SetResult(); Wait(r);
+            Eq(1, r.Source.Resolved.Count);
+        });
+
+        Test("Download: одновременно качается не больше заданного числа файлов", () =>
+        {
+            using var r = new Rig(maxParallel: 2);
+            r.Source.Content = (id, _) => Rig.Pkg("p" + id);
+            r.Source.DuringFetch = ct => Task.Delay(120, ct);
+            for (var i = 1; i <= 5; i++) r.Mgr.Start(i.ToString(), Card(i.ToString()), new[] { 0 }, Sim.MSFS2024);
+            Wait(r);
+            Eq(2, r.Source.MaxActiveFetches);
+            for (var i = 1; i <= 5; i++) Eq("installed", r.Kinds(i.ToString())[^1]);
+        });
+
+        Test("Download: пустой выбор файлов — ошибка", () =>
+        {
+            using var r = new Rig();
+            r.Mgr.Start("1", Card("1"), Array.Empty<int>(), Sim.MSFS2024);
+            Eq("error", r.Events.Last().kind);
+        });
+
+        Test("Download: States — активные и упавшие в этой сессии", () =>
+        {
+            using var r = new Rig();
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.premium");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var s = r.Mgr.States().Single(); Eq("error", s.State.Kind); Eq("1", s.Card.Id);
+        });
+
+        Test("Download: NoteCards — установленный аддон помечается «Установлено», с другой версией «Есть обновление»", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Pkg("livery-a");
+            r.Mgr.Start("1", Card("1", version: "1.0"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            r.Events.Clear();
+
+            r.Mgr.NoteCards(new[] { Card("1", version: "1.0"), Card("2") });
+            Eq(0, r.Events.Count, "эту загрузку интерфейс уже видел как «установлено», повторять незачем");
+
+            // Новый запуск приложения: заданий нет, а в реестре аддон есть — интерфейс узнаёт об этом из каталога
+            var fresh = new List<(string, string)>();
+            var mgr2 = new DownloadManager(r.Source, new PackageInstaller(), r.Registry, r.Settings, (id, st, _) => fresh.Add((id, st.Kind)), Path.Combine(r.Root, "tmp"));
+            mgr2.NoteCards(new[] { Card("1", version: "1.0"), Card("2") });
+            Seq(new[] { ("1", "installed") }, fresh);
+
+            r.Events.Clear();
+            r.Mgr.NoteCards(new[] { Card("1", version: "1.1") });
+            Eq("updateAvailable", r.Kinds("1").Single());
+
+            r.Events.Clear();
+            r.Mgr.NoteCards(new[] { Card("1", version: "1.1") });
+            Eq(0, r.Events.Count, "без изменений событие не повторяется");
+        });
+
+        Test("Download: NoteCards — папку удалили вручную, значит не установлено", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Pkg("livery-a");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            Directory.Delete(Path.Combine(r.Community24, "livery-a"), true);
+            r.Events.Clear();
+            r.Mgr.NoteCards(new[] { Card("1") });
+            Eq("idle", r.Kinds("1").Single(), "интерфейс должен узнать, что «Установлено» больше неверно");
+            Eq(0, r.Mgr.States().Length);
+        });
+
+        Test("Мост: download.start → события download.state и downloads.states", () =>
+        {
+            using var r = new Rig();
+            var posted = new List<string>();
+            var router = new LiveryCatalog.Core.Bridge.BridgeRouter(m => { lock (posted) posted.Add(m); }, _ => { });
+            r.Source.Content = (_, _) => Rig.Pkg("livery-a");
+            var mgr = new DownloadManager(r.Source, new PackageInstaller(), r.Registry, r.Settings,
+                LiveryCatalog.Core.Bridge.BridgeWiring.StateEmitter(router), Path.Combine(r.Root, "tmp"));
+            LiveryCatalog.Core.Bridge.BridgeWiring.RegisterDownloads(router, mgr);
+
+            var card = JsonSerializer.Serialize(Card("7"), Json.Options);
+            router.HandleAsync($"{{\"type\":\"download.start\",\"payload\":{{\"id\":\"7\",\"card\":{card},\"fileIds\":[0],\"sim\":\"MSFS2024\"}}}}").GetAwaiter().GetResult();
+            mgr.WhenIdle().GetAwaiter().GetResult();
+
+            JsonElement[] ev; lock (posted) ev = posted.Select(p => JsonDocument.Parse(p).RootElement.Clone()).ToArray();
+            True(ev.All(e => e.GetProperty("type").GetString() == "download.state"), "только события");
+            var last = ev[^1].GetProperty("payload");
+            Eq("7", last.GetProperty("id").GetString()); Eq("installed", last.GetProperty("state").GetProperty("kind").GetString());
+            Eq("Livery A", last.GetProperty("card").GetProperty("title").GetString());
+            True(ev[0].GetProperty("payload").GetProperty("state").GetProperty("kind").GetString() == "queued");
+
+            router.HandleAsync("{\"type\":\"downloads.states\",\"id\":\"q\"}").GetAwaiter().GetResult();
+            var resp = JsonDocument.Parse(posted[^1]).RootElement;
+            True(resp.GetProperty("ok").GetBoolean()); Eq(1, resp.GetProperty("payload").GetArrayLength());
+        });
+
+        Test("DownloadResponse: ссылка, Premium, ошибка, captcha, мусор", () =>
+        {
+            JsonElement J(string s) { using var d = JsonDocument.Parse(s); return d.RootElement.Clone(); }
+            Eq("https://cdn.x/f.zip", DownloadResponse.Parse(J("{\"url\":\"https://cdn.x/f.zip\"}")).Url);
+            Eq("https://cdn.x/f.zip", DownloadResponse.Parse(J("{\"data\":{\"url\":\"https://cdn.x/f.zip\"}}")).Url);
+            Throws<UserException>(() => DownloadResponse.Parse(J("{\"upSellModal\":true}")), "подписк");
+            Throws<UserException>(() => DownloadResponse.Parse(J("{\"upsellModal\":{\"x\":1}}")), "подписк");
+            Eq("dl.captcha", Code(() => DownloadResponse.Parse(J("{\"error\":\"Turnstile token required\"}"))));
+            Eq("dl.refused", Code(() => DownloadResponse.Parse(J("{\"message\":\"nope\"}"))));
+            Eq("dl.noUrl", Code(() => DownloadResponse.Parse(J("{}"))));
+            Eq("dl.noUrl", Code(() => DownloadResponse.Parse(J("{\"url\":\"javascript:alert(1)\"}"))));
+            Eq("dl.noUrl", Code(() => DownloadResponse.Parse(J("{\"url\":\"file:///c:/x\"}"))));
+            Eq("dl.noUrl", Code(() => DownloadResponse.Parse(J("[]"))));
+            Eq("dl.noUrl", Code(() => DownloadResponse.Parse(J("{\"upSellModal\":false,\"url\":\"\"}"))));
+        });
+
+        Test("HttpFileFetcher: качает по сети с прогрессом; HTML и ошибки HTTP отклоняются; обрыв виден", () =>
+        {
+            using var listener = new HttpListener();
+            var port = Random.Shared.Next(20000, 40000);
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/"); listener.Start();
+            var payload = new byte[300_000]; Random.Shared.NextBytes(payload);
+            var serve = Task.Run(async () =>
+            {
+                while (listener.IsListening)
+                {
+                    HttpListenerContext c; try { c = await listener.GetContextAsync(); } catch { return; }
+                    var path = c.Request.Url!.AbsolutePath;
+                    if (path == "/ok") { c.Response.ContentLength64 = payload.Length; await c.Response.OutputStream.WriteAsync(payload); }
+                    else if (path == "/html") { c.Response.ContentType = "text/html"; await c.Response.OutputStream.WriteAsync("<html/>"u8.ToArray()); }
+                    else if (path == "/cut") { c.Response.ContentLength64 = payload.Length; await c.Response.OutputStream.WriteAsync(payload.AsMemory(0, 1000)); c.Response.Abort(); continue; }
+                    else c.Response.StatusCode = 403;
+                    c.Response.Close();
+                }
+            });
+            try
+            {
+                var f = new HttpFileFetcher(new HttpClient());
+                var dest = Path.Combine(Path.GetTempPath(), "lc-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var last = (0L, (long?)null);
+                    f.FetchAsync($"http://127.0.0.1:{port}/ok", dest, new Progress0<(long, long?)>(p => last = p), default).GetAwaiter().GetResult();
+                    Eq(payload.Length, (int)new FileInfo(dest).Length); Eq(payload.Length, (int)last.Item1); Eq((long?)payload.Length, last.Item2);
+                    True(File.ReadAllBytes(dest).AsSpan().SequenceEqual(payload), "содержимое совпало");
+                    Eq("dl.htmlInstead", Code(() => f.FetchAsync($"http://127.0.0.1:{port}/html", dest, new Progress0<(long, long?)>(_ => { }), default).GetAwaiter().GetResult()));
+                    Throws<HttpRequestException>(() => f.FetchAsync($"http://127.0.0.1:{port}/403", dest, new Progress0<(long, long?)>(_ => { }), default).GetAwaiter().GetResult(), "403");
+                    var cut = false;
+                    try { f.FetchAsync($"http://127.0.0.1:{port}/cut", dest, new Progress0<(long, long?)>(_ => { }), default).GetAwaiter().GetResult(); }
+                    catch (Exception e) when (e is IOException or HttpRequestException) { cut = true; }
+                    True(cut, "обрыв соединения не должен выглядеть как успех");
+                }
+                finally { try { File.Delete(dest); } catch { } }
+            }
+            finally { listener.Stop(); }
+        });
+    }
+
+    private sealed class Progress0<T>(Action<T> on) : IProgress<T> { public void Report(T v) => on(v); }
+
+    private static string Code(Action act)
+    {
+        try { act(); }
+        catch (UserException e) { return e.Code; }
+        throw new Exception("ожидалась UserException");
+    }
+}

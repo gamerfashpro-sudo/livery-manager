@@ -1,0 +1,82 @@
+/* ───────── Фон ───────── */
+.backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--night-deep); }
+.backdrop__layer {
+  position: absolute; inset: -60px; background-size: cover; background-position: center;
+  filter: blur(46px) saturate(1.25); transform: scale(1.1);
+  opacity: 0; transition: opacity var(--dur-slow) ease;
+}
+.backdrop__layer.is-top { opacity: 0.62; }
+/* Подложка: фото не должно съедать контраст текста */
+.backdrop__veil {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(120% 80% at 70% 0%, rgba(13, 24, 40, 0.1), rgba(8, 17, 32, 0.78) 70%),
+    linear-gradient(180deg, rgba(8, 17, 32, 0.35), rgba(8, 17, 32, 0.7));
+}
+
+/* ───────── Каркас ───────── */
+.app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100%; }
+.app__main { display: flex; flex: 1; min-height: 0; }
+.app__screen { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.screen { height: 100%; }
+.screen[hidden] { display: none; }
+.screen--center { display: grid; place-items: center; }
+
+/* ───────── Заголовок окна ───────── */
+.titlebar {
+  display: flex; align-items: center; justify-content: space-between;
+  height: var(--titlebar-h); padding-left: var(--s4);
+  -webkit-app-region: drag; app-region: drag;
+  background: rgba(8, 17, 32, 0.55); backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-edge);
+}
+.titlebar__brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 500; font-size: var(--t-xs); letter-spacing: 0.02em; color: var(--ink-2); }
+.titlebar__tools { display: flex; align-items: center; gap: var(--s3); height: 100%; }
+.titlebar button { -webkit-app-region: no-drag; app-region: no-drag; }
+
+.lang { display: flex; padding: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
+.lang button {
+  height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--ink-3); font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+}
+.lang button:hover { color: var(--ink); }
+.lang button[aria-checked='true'] { background: rgba(255, 255, 255, 0.14); color: var(--ink); }
+
+.winctl { display: flex; height: 100%; }
+.winctl button {
+  display: grid; place-items: center; width: 46px; height: 100%; border: 0; border-radius: 0;
+  background: transparent; color: var(--ink-2); transition: background var(--dur-fast), color var(--dur-fast);
+}
+.winctl button:hover { background: rgba(255, 255, 255, 0.09); color: var(--ink); }
+.winctl .winctl__close:hover { background: #d4392f; color: #fff; }
+.winctl button:focus-visible { outline-offset: -3px; border-radius: 0; }
+
+/* ───────── Сайдбар ───────── */
+.sidebar {
+  display: flex; flex-direction: column; justify-content: space-between;
+  width: var(--sidebar-w); padding: var(--s4) var(--s2);
+  background: rgba(8, 17, 32, 0.5); backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-edge);
+}
+.nav { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
+.nav__item {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%;
+  padding: 12px 4px 10px; border: 0; border-radius: var(--r-card); background: transparent; color: var(--ink-2);
+  font-size: 11.5px; font-weight: 500; line-height: 1.15; text-align: center;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.nav__item:hover { background: rgba(255, 255, 255, 0.07); color: var(--ink); }
+.nav__item[aria-current='page'] { background: rgba(240, 169, 64, 0.14); color: var(--sodium); font-weight: 600; }
+/* Метка активного раздела — огонёк на кромке, как на полосе */
+.nav__item[aria-current='page']::before {
+  content: ''; position: absolute; left: -8px; top: 18px; bottom: 18px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--sodium); box-shadow: 0 0 12px var(--sodium);
+}
+
+/* Бейдж активных загрузок на иконке раздела */
+.nav__icon { position: relative; display: inline-flex; }
+.nav__badge {
+  position: absolute; top: -7px; right: -11px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: var(--r-pill); background: var(--sodium); color: var(--sodium-ink); font-size: 11px; font-weight: 700;
+  box-shadow: 0 0 0 2px #0a1626;
+}
