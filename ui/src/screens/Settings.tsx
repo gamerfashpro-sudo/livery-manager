@@ -1,7 +1,7 @@
 // Настройки: папки Community, язык, кэш изображений.
 import { useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, Check, FolderOpen, Loader2, LogIn, ScanSearch, Trash2, X } from 'lucide-react';
-import { request } from '../bridge/bridge';
+import { request, send } from '../bridge/bridge';
 import type { AccountStatus, Sim } from '../bridge/types';
 import { useI18n, type Lang } from '../i18n';
 import { useSettings } from '../state/settings';
@@ -102,6 +102,19 @@ export function Settings() {
               label={t('lang.label')} value={lang} onChange={setLang}
               options={[{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }]}
             />
+          </div>
+        </section>
+
+        <section className="set__card glass" aria-labelledby="set-downloads">
+          <div className="set__row">
+            <div>
+              <h2 id="set-downloads" className="set__h">{t('set.downloads')}</h2>
+              <p className="set__hint">{t('set.downloadsHint')}</p>
+              <p className="set__hint num">{s.downloadsDir}</p>
+            </div>
+            <Button variant="glass" icon={<FolderOpen size={16} />} onClick={() => send({ type: 'folder.open', payload: { path: s.downloadsDir } })}>
+              {t('dl.openFolder')}
+            </Button>
           </div>
         </section>
 

@@ -98,7 +98,9 @@ export type DownloadState =
   | { kind: 'queued' }
   | { kind: 'downloading'; percent: number; speed: number } // speed: байт/с
   | { kind: 'extracting' }
-  | { kind: 'installed' }
+  | { kind: 'waitingSite'; message?: string }                    // сайт просит проверку: открыто окно flightsim.to
+  | { kind: 'installed'; message?: string; path?: string }       // path: программа или файлы для OC3 из того же архива лежат в Загрузках
+  | { kind: 'saved'; message: string; path: string }             // в Community не ставится, файлы сохранены в Загрузки
   | { kind: 'updateAvailable' }
   | { kind: 'error'; message: string };
 
@@ -124,6 +126,7 @@ export interface AppSettings {
   community2020: string | null;   // необязателен
   preferredSim: Sim;              // куда ставить аддоны, которые подходят обоим симуляторам
   imageCacheBytes: number;        // размер дискового кэша картинок
+  downloadsDir: string;           // куда попадает то, что не ставится в Community
 }
 
 export interface CatalogQuery {
@@ -158,7 +161,9 @@ export type OutMessage =
   | { type: 'download.start'; payload: { id: string; card: AddonCard; fileIds: number[]; sim: Sim } }
   | { type: 'download.cancel'; payload: { id: string } }
   // Открыть ссылку во внешнем браузере (WebView2 не должен уходить со страницы приложения)
-  | { type: 'link.open'; payload: { url: string } };
+  | { type: 'link.open'; payload: { url: string } }
+  // Открыть в Проводнике папку из Загрузок приложения или Community (остальные пути C# отклоняет)
+  | { type: 'folder.open'; payload: { path: string } };
 
 // Запросы с ответом: тип → [аргумент, результат]
 // Раздел «Тренды» сайта: тренд за последние days дней, категория и страница (с 0)

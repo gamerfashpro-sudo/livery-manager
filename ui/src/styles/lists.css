@@ -31,10 +31,14 @@
 .row__actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); min-width: 44px; }
 .row__status { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 600; font-size: var(--t-sm); }
 .row__status--ok { color: var(--success); }
+.row__status:has(small) { align-items: flex-start; text-align: left; }
+.row__status:has(small) strong { display: block; }
+.row__status:has(small) small { display: block; margin-top: 2px; color: var(--ink-2); font-weight: 500; font-size: var(--t-xs); }
 .row__status--err { align-items: flex-start; color: var(--danger); text-align: left; }
-.row__status--err svg { flex: none; margin-top: 2px; }
-.row__status--err strong { display: block; }
-.row__status--err small { display: block; margin-top: 2px; color: var(--ink-2); font-weight: 500; font-size: var(--t-xs); user-select: text; }
+.row__status--err svg, .row__status--ok svg { flex: none; margin-top: 2px; }
+.row__status--err strong, .row__status--ok strong { display: block; }
+.row__status--err small, .row__status--ok small { display: block; margin-top: 2px; color: var(--ink-2); font-weight: 500; font-size: var(--t-xs); user-select: text; }
+.row__status--ok { align-items: flex-start; text-align: left; }
 .row__progress { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .row__meta { display: flex; gap: var(--s6); margin: 0; }
 .row__meta div { display: flex; flex-direction: column; gap: 2px; min-width: 64px; }

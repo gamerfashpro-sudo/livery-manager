@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using LiveryCatalog.Core;
 using LiveryCatalog.Core.Api;
+using LiveryCatalog.Core.Bridge;
 using LiveryCatalog.Core.Contract;
 using LiveryCatalog.Core.Installer;
 using LiveryCatalog.Core.Services;
@@ -48,6 +49,28 @@ public static class DownloadTests
         }
     }
 
+    private sealed class FakeBrowser : IBrowserDownloader
+    {
+        public Func<string, byte[]> Content = _ => throw new InvalidOperationException();
+        public Func<CancellationToken, Task>? During;
+        public List<string> Pages = new(); public int Active, MaxActive;
+        public async Task<BrowserFile> DownloadAsync(string pageUrl, string destDir, string hint, IProgress<(long, long?)> progress, CancellationToken ct)
+        {
+            var now = Interlocked.Increment(ref Active); lock (this) MaxActive = Math.Max(MaxActive, now);
+            try
+            {
+                lock (Pages) Pages.Add(pageUrl);
+                if (During != null) await During(ct);
+                var data = Content(pageUrl);
+                var path = Path.Combine(destDir, "site-" + Guid.NewGuid().ToString("N") + ".bin");
+                await File.WriteAllBytesAsync(path, data, ct);
+                progress.Report((data.Length, data.Length));
+                return new BrowserFile(path, "FromSite.zip");
+            }
+            finally { Interlocked.Decrement(ref Active); }
+        }
+    }
+
     private sealed class Rig : IDisposable
     {
         public string Root = Path.Combine(Path.GetTempPath(), "lc-test-" + Guid.NewGuid().ToString("N"));
@@ -57,15 +80,16 @@ public static class DownloadTests
         public SettingsService Settings; public InstallRegistry Registry; public DownloadManager Mgr;
         public List<(string id, string kind, double? pct, string? msg)> Events = new();
 
-        public Rig(int maxParallel = 2)
+        public string Saved => Path.Combine(Root, "Downloads", "Livery Catalog");
+        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null)
         {
             Directory.CreateDirectory(Community24); Directory.CreateDirectory(Community20);
-            Settings = new SettingsService(new JsonStore<StoredSettings>(Path.Combine(Root, "app", "settings.json")), new SimLocator(_ => null, _ => false, _ => null), new NoUi());
+            Settings = new SettingsService(new JsonStore<StoredSettings>(Path.Combine(Root, "app", "settings.json")), new SimLocator(_ => null, _ => false, _ => null), new NoUi(), systemDownloads: () => Path.Combine(Root, "Downloads"));
             Settings.SetPath(Sim.MSFS2024, Community24); Settings.SetPath(Sim.MSFS2020, Community20);
             Registry = new InstallRegistry(Path.Combine(Root, "app", "installed.json"));
             Mgr = new DownloadManager(Source, new PackageInstaller(), Registry, Settings,
-                (id, st, _) => { lock (Events) Events.Add((id, st.Kind, st.Percent, st.Message)); },
-                Path.Combine(Root, "tmp"), maxParallel: maxParallel);
+                (id, st, _) => { lock (Events) { Events.Add((id, st.Kind, st.Percent, st.Message)); All.Add((id, st)); } },
+                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser);
         }
 
         public static byte[] Zip(params (string name, string content)[] files)
@@ -78,6 +102,8 @@ public static class DownloadTests
         public static byte[] Pkg(string folder, string title = "x") =>
             Zip(($"{folder}/manifest.json", $"{{\"title\":\"{title}\"}}"), ($"{folder}/layout.json", "{}"), ($"{folder}/a.txt", "a"));
 
+        public List<(string id, DownloadState st)> All = new();
+        public DownloadState Last(string id) { lock (Events) return All.Last(x => x.id == id).st; }
         public string[] Kinds(string id) { lock (Events) return Events.Where(e => e.id == id).Select(e => e.kind).ToArray(); }
         public void Dispose() { try { Directory.Delete(Root, true); } catch { } }
     }
@@ -364,6 +390,123 @@ public static class DownloadTests
             }
             finally { listener.Stop(); }
         });
+
+        Test("Download: установщик .exe — состояние saved, файлы в Загрузках, Community и реестр пусты", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Zip(("Setup.exe", "MZ"), ("readme.txt", "r"));
+            r.Mgr.Start("9", Card("9", "Cool Tool"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("9");
+            Eq("saved", st.Kind); True(st.Path != null && st.Path.StartsWith(r.Saved) && File.Exists(Path.Combine(st.Path, "Setup.exe")), st.Path ?? "");
+            True(!string.IsNullOrEmpty(st.Message), "объяснение причины");
+            Eq(0, Directory.GetDirectories(r.Community24).Length); True(r.Registry.FindByAddon(Sim.MSFS2024, "9") == null, "в реестре пусто");
+        });
+
+        Test("Download: пакет вместе с программой — installed, путь к программе в Загрузках", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Zip(("pkg/manifest.json", "{\"title\":\"x\"}"), ("pkg/layout.json", "{}"), ("Tool/t.exe", "MZ"));
+            r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("9");
+            Eq("installed", st.Kind); True(st.Path != null && File.Exists(Path.Combine(st.Path, "Tool", "t.exe")), st.Path ?? "");
+            True(Directory.Exists(Path.Combine(r.Community24, "pkg")));
+        });
+
+        Test("Download: два файла — один пакет, второй установщик: installed и путь в Загрузки", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, f) => f == 0 ? Rig.Pkg("pk") : Rig.Zip(("Setup.exe", "MZ"));
+            r.Mgr.Start("9", Card("9"), new[] { 0, 1 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("9"); Eq("installed", st.Kind); True(st.Path != null, "путь");
+            True(Directory.Exists(Path.Combine(r.Community24, "pk")));
+        });
+
+        Test("Download: сайт просит проверку — открывается окно, файл оттуда ставится как обычный", () =>
+        {
+            var browser = new FakeBrowser { Content = _ => Rig.Pkg("from-site") };
+            using var r = new Rig(browser: browser);
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.captcha");
+            r.Mgr.Start("7", Card("7"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var kinds = r.Kinds("7");
+            Eq("installed", kinds[^1]); True(kinds.Contains("waitingSite"), string.Join(",", kinds));
+            True(Array.IndexOf(kinds, "waitingSite") < Array.IndexOf(kinds, "extracting"), "ожидание до распаковки");
+            Eq("https://flightsim.to/addon/7/slug-7", browser.Pages.Single());
+            True(Directory.Exists(Path.Combine(r.Community24, "from-site")));
+            True(r.All.First(x => x.st.Kind == "waitingSite").st.Message!.Length > 10, "подсказка пользователю");
+        });
+
+        Test("Download: проверка сайта без окна (нет браузерного пути) — прежняя ошибка dl.captcha", () =>
+        {
+            using var r = new Rig();
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.captcha");
+            r.Mgr.Start("7", Card("7"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("7"); Eq("error", st.Kind); True(st.Message!.Contains("проверку") || st.Message.Contains("verification"), st.Message);
+        });
+
+        Test("Download: окно сайта закрыли — ошибка, ничего не поставлено", () =>
+        {
+            var browser = new FakeBrowser { During = _ => throw new UserException("dl.browserClosed") };
+            using var r = new Rig(browser: browser);
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.captcha");
+            r.Mgr.Start("7", Card("7"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("7"); Eq("error", st.Kind); True(st.Message!.Contains("Окно сайта закрыто"), st.Message);
+            Eq(0, Directory.GetDirectories(r.Community24).Length);
+        });
+
+        Test("Download: отмена во время ожидания окна сайта — состояние idle", () =>
+        {
+            var started = new TaskCompletionSource();
+            var browser = new FakeBrowser { During = async ct => { started.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); } };
+            using var r = new Rig(browser: browser);
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.captcha");
+            r.Mgr.Start("7", Card("7"), new[] { 0 }, Sim.MSFS2024);
+            started.Task.Wait(5000);
+            Eq("waitingSite", r.Last("7").Kind);
+            r.Mgr.Cancel("7"); Wait(r);
+            Eq("idle", r.Last("7").Kind);
+        });
+
+        Test("Download: окно сайта одно — две загрузки с проверкой идут по очереди", () =>
+        {
+            var browser = new FakeBrowser { Content = u => Rig.Pkg(u.Contains("/addon/1/") ? "one" : "two"), During = ct => Task.Delay(150, ct) };
+            using var r = new Rig(browser: browser);
+            r.Source.BeforeResolve = (_, _) => throw new UserException("dl.captcha");
+            r.Mgr.Start("1", Card("1"), new[] { 0 }, Sim.MSFS2024); r.Mgr.Start("2", Card("2"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            Eq(1, browser.MaxActive); Eq("installed", r.Last("1").Kind); Eq("installed", r.Last("2").Kind);
+        });
+
+        Test("Download: сохранённое остаётся в списке и не сбрасывается при показе карточки", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Zip(("Setup.exe", "MZ"));
+            var card = Card("9"); r.Mgr.Start("9", card, new[] { 0 }, Sim.MSFS2024); Wait(r);
+            r.Mgr.NoteCards(new[] { card });
+            Eq("saved", r.Mgr.States().Single(e => e.Card.Id == "9").State.Kind);
+        });
+
+        Test("Мост: папку Загрузок до первого сохранения можно открыть — она создаётся; чужую не создаёт", () =>
+        {
+            using var r = new Rig();
+            True(!Directory.Exists(r.Saved), "папки ещё нет");
+            BridgeWiring.EnsureDownloadsDir(r.Saved, r.Settings);
+            True(Directory.Exists(r.Saved) && BridgeWiring.IsAppFolder(r.Saved, r.Settings), "создана и разрешена");
+            var other = Path.Combine(r.Root, "elsewhere");
+            BridgeWiring.EnsureDownloadsDir(other, r.Settings);
+            True(!Directory.Exists(other), "чужие пути не создаются");
+        });
+
+        Test("Мост: folder.open пускает только Загрузки и Community; чужие пути отклоняются", () =>
+        {
+            using var r = new Rig();
+            Directory.CreateDirectory(r.Saved); var inside = Path.Combine(r.Saved, "Tool"); Directory.CreateDirectory(inside);
+            True(BridgeWiring.IsAppFolder(inside, r.Settings), "внутри Загрузок");
+            True(BridgeWiring.IsAppFolder(r.Saved, r.Settings), "сама папка Загрузок");
+            True(BridgeWiring.IsAppFolder(r.Community24, r.Settings), "Community");
+            True(!BridgeWiring.IsAppFolder(r.Root, r.Settings), "выше Загрузок нельзя");
+            True(!BridgeWiring.IsAppFolder(r.Saved + "-evil", r.Settings), "соседняя папка с похожим именем");
+            True(!BridgeWiring.IsAppFolder(Path.Combine(r.Saved, ".."), r.Settings), "выход через ..");
+            True(!BridgeWiring.IsAppFolder("", r.Settings) && !BridgeWiring.IsAppFolder(Path.Combine(r.Saved, "нет-такой"), r.Settings), "пусто и несуществующее");
+        });
     }
 
     private sealed class Progress0<T>(Action<T> on) : IProgress<T> { public void Report(T v) => on(v); }
@@ -373,5 +516,6 @@ public static class DownloadTests
         try { act(); }
         catch (UserException e) { return e.Code; }
         throw new Exception("ожидалась UserException");
+
     }
 }

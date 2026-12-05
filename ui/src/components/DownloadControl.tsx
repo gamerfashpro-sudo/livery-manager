@@ -1,5 +1,6 @@
 // Главная кнопка «Скачать и установить» со всеми состояниями DownloadState.
-import { AlertCircle, ArrowUpCircle, Check, Download, Loader2, X } from 'lucide-react';
+import { AlertCircle, ArrowUpCircle, Check, Download, FolderOpen, Globe, Loader2, PackageOpen, X } from 'lucide-react';
+import { send } from '../bridge/bridge';
 import type { AddonCard, DownloadState } from '../bridge/types';
 import { useI18n } from '../i18n';
 import { useDownloads } from '../state/downloads';
@@ -84,10 +85,53 @@ export function DownloadControl({ card }: { card: AddonCard }) {
       );
       break;
 
+    case 'waitingSite':
+      announce = t('dl.waitingSite');
+      body = (
+        <div className="dl__row">
+          <div className="dl__wait dl__wait-box">
+            <Globe size={18} aria-hidden className="dl__wait-icon" />
+            <div>
+              <strong>{t('dl.waitingSite')}</strong>
+              {state.message ? <p>{state.message}</p> : null}
+            </div>
+          </div>
+          <IconButton label={t('dl.cancel')} onClick={() => dl.cancel(id)}><X size={18} /></IconButton>
+        </div>
+      );
+      break;
+
     case 'installed':
       announce = t('dl.installed');
-      body = (
+      body = state.path ? (
+        <div className="dl__saved">
+          <div className="dl__saved-text">
+            <Check size={18} aria-hidden />
+            <div>
+              <strong>{t('dl.installed')}</strong>
+              {state.message ? <p>{state.message}</p> : null}
+            </div>
+          </div>
+          <Button variant="glass" icon={<FolderOpen size={16} />} onClick={() => send({ type: 'folder.open', payload: { path: state.path! } })}>{t('dl.openFolder')}</Button>
+        </div>
+      ) : (
         <div className="dl__done"><Check size={19} aria-hidden /> {t('dl.installed')}</div>
+      );
+      break;
+
+    case 'saved':
+      announce = `${t('dl.saved')}. ${state.message}`;
+      body = (
+        <div className="dl__saved">
+          <div className="dl__saved-text">
+            <PackageOpen size={18} aria-hidden />
+            <div>
+              <strong>{t('dl.saved')}</strong>
+              <p>{state.message}</p>
+            </div>
+          </div>
+          <Button variant="glass" icon={<FolderOpen size={16} />} onClick={() => send({ type: 'folder.open', payload: { path: state.path } })}>{t('dl.openFolder')}</Button>
+        </div>
       );
       break;
 

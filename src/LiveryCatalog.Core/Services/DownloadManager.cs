@@ -24,6 +24,8 @@ public sealed class DownloadManager
     private readonly Action<string> _log;
     private readonly string _tempDir;
     private readonly SemaphoreSlim _slots;
+    private readonly IBrowserDownloader? _browser;
+    private readonly SemaphoreSlim _browserGate = new(1); // окно сайта одно: проверки идут по очереди
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Job> _jobs = new();           // активные и упавшие в этой сессии
@@ -32,8 +34,9 @@ public sealed class DownloadManager
     private readonly List<Task> _running = new();
 
     public DownloadManager(IDownloadSource source, PackageInstaller installer, InstallRegistry registry, SettingsService settings,
-        Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2)
+        Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2, IBrowserDownloader? browser = null)
     {
+        _browser = browser;
         _source = source; _installer = installer; _registry = registry; _settings = settings;
         _emit = emit; _tempDir = tempDir; _log = log ?? (_ => { });
         _slots = new SemaphoreSlim(maxParallel);
@@ -100,7 +103,7 @@ public sealed class DownloadManager
             lock (_gate)
             {
                 _cards[c.Id] = c;
-                if (_jobs.TryGetValue(c.Id, out var j) && (IsActive(j.State) || j.State.Kind == "error")) continue;
+                if (_jobs.TryGetValue(c.Id, out var j) && (IsActive(j.State) || j.State.Kind is "error" or "saved")) continue;
             }
             var found = installed.Find(c.Id);
             next = found is null ? DownloadState.Idle
@@ -140,7 +143,7 @@ public sealed class DownloadManager
 
     // ───────── сама загрузка
 
-    private static bool IsActive(DownloadState s) => s.Kind is "queued" or "downloading" or "extracting";
+    private static bool IsActive(DownloadState s) => s.Kind is "queued" or "downloading" or "extracting" or "waitingSite";
 
     private void Set(string id, Job job, DownloadState st)
     {
@@ -169,11 +172,13 @@ public sealed class DownloadManager
             Directory.CreateDirectory(temp);
 
             var folders = new List<string>();
+            string? savedPath = null, savedNote = null; // что не подошло для Community и лежит в Загрузках
+            var saveDir = _settings.DownloadsDir();
             for (var i = 0; i < fileIds.Length; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                var ticket = await _source.ResolveAsync(id, fileIds[i], ct);
                 var archive = Path.Combine(temp, $"{i}.dl");
+                string? fileName = null;
 
                 var sw = Stopwatch.StartNew(); long lastBytes = 0; var lastT = TimeSpan.Zero; double speed = 0;
                 var prog = new SyncProgress<(long done, long? total)>(p =>
@@ -183,13 +188,45 @@ public sealed class DownloadManager
                     var within = p.total is > 0 ? Math.Clamp((double)p.done / p.total.Value, 0, 1) : 0;
                     Set(id, job, DownloadState.Downloading(Math.Round((i + within) / fileIds.Length * 100, 1), Math.Max(0, speed)));
                 });
-                await _source.FetchAsync(ticket, archive, prog, ct);
+
+                DownloadTicket? ticket = null;
+                try { ticket = await _source.ResolveAsync(id, fileIds[i], ct); }
+                catch (UserException e) when (e.Code == "dl.captcha" && _browser != null)
+                {
+                    _log($"{job.Card.Title}: сайт просит проверку, открываем страницу аддона в окне");
+                }
+
+                if (ticket != null)
+                {
+                    await _source.FetchAsync(ticket, archive, prog, ct);
+                    fileName = ticket.FileName;
+                }
+                else
+                {
+                    Set(id, job, DownloadState.WaitingSite(Messages.Get("dl.waitSite")));
+                    var hint = fileIds.Length > 1 ? $"{i + 1} / {fileIds.Length}" : "";
+                    await _browserGate.WaitAsync(ct);
+                    try
+                    {
+                        var got = await _browser!.DownloadAsync(SitePage(job.Card), temp, hint, prog, ct);
+                        archive = got.Path; fileName = got.FileName;
+                    }
+                    finally { _browserGate.Release(); }
+                }
 
                 Set(id, job, DownloadState.Extracting);
-                var result = _installer.Install(new InstallRequest(archive, community, job.Card.Title), ct);
+                var result = _installer.Install(new InstallRequest(archive, community, job.Card.Title)
+                {
+                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility,
+                }, ct);
                 folders.AddRange(result.Folders);
                 foreach (var w in result.Warnings) _log($"{job.Card.Title}: {w}");
-                File.Delete(archive); // место нужно следующему файлу
+                if (result.SavedPath != null)
+                {
+                    savedPath = result.SavedPath; savedNote = result.SavedNote;
+                    _log($"{job.Card.Title}: {result.SavedReason} → {result.SavedPath}");
+                }
+                try { File.Delete(archive); } catch { /* временная папка всё равно удаляется в конце */ } // место нужно следующему файлу
             }
 
             var now2 = DateTime.UtcNow.ToString("o");
@@ -197,7 +234,9 @@ public sealed class DownloadManager
                 _registry.Upsert(new RegistryEntry(f, sim, id, job.Card.Title, job.Card.Version, now2, fileIds));
 
             lock (_gate) _derived.Remove(id);
-            Set(id, job, DownloadState.Installed);
+            if (folders.Count == 0 && savedPath != null) Set(id, job, DownloadState.Saved(savedNote ?? "", savedPath));
+            else if (savedPath != null) Set(id, job, DownloadState.InstalledWithExtras(savedNote ?? "", savedPath));
+            else Set(id, job, DownloadState.Installed);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -215,6 +254,10 @@ public sealed class DownloadManager
             job.Cts.Dispose();
         }
     }
+
+    /// <summary>Страница аддона на сайте: https://flightsim.to/addon/{id}/{slug}.</summary>
+    internal static string SitePage(AddonCard c) =>
+        $"https://flightsim.to/addon/{Uri.EscapeDataString(c.Id)}" + (string.IsNullOrWhiteSpace(c.Slug) ? "" : "/" + Uri.EscapeDataString(c.Slug));
 
     /// <summary>Progress без SynchronizationContext: сообщение уходит сразу в том же потоке, а не откладывается в пул.</summary>
     private sealed class SyncProgress<T>(Action<T> on) : IProgress<T> { public void Report(T v) => on(v); }

@@ -1,12 +1,13 @@
 // Загрузки: очередь с прогрессом, отмена, повтор; ниже — завершённое и ошибки этой сессии.
-import { AlertCircle, ArrowDownToLine, Check, Download, Loader2, RotateCw, X } from 'lucide-react';
+import { AlertCircle, ArrowDownToLine, Check, Download, FolderOpen, Globe, Loader2, PackageOpen, RotateCw, X } from 'lucide-react';
+import { send } from '../bridge/bridge';
 import type { AddonCard, DownloadEntry } from '../bridge/types';
 import { useI18n } from '../i18n';
 import { useDownloads } from '../state/downloads';
 import { AddonImage } from '../components/AddonImage';
 import { Button, EmptyState, IconButton, SimBadge } from '../components/ui';
 
-const isActive = (e: DownloadEntry) => e.state.kind === 'queued' || e.state.kind === 'downloading' || e.state.kind === 'extracting';
+const isActive = (e: DownloadEntry) => e.state.kind === 'queued' || e.state.kind === 'downloading' || e.state.kind === 'extracting' || e.state.kind === 'waitingSite';
 
 export function Downloads({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => void; onGoCatalog: () => void }) {
   const { t } = useI18n();
@@ -89,9 +90,39 @@ function Row({ entry, onOpen }: { entry: DownloadEntry; onOpen: (a: AddonCard) =
         </div>
       );
       break;
+    case 'waitingSite':
+      status = (
+        <span className="row__status">
+          <Globe size={17} aria-hidden />
+          <span><strong>{t('dl.waitingSite')}</strong>{state.message ? <small>{state.message}</small> : null}</span>
+        </span>
+      );
+      actions = <IconButton label={t('dl.cancel')} onClick={() => dl.cancel(card.id)}><X size={18} /></IconButton>;
+      break;
     case 'installed':
-      status = <span className="row__status row__status--ok"><Check size={17} aria-hidden /> {t('dl.installed')}</span>;
-      actions = <IconButton label={t('dlq.remove')} onClick={() => dl.dismiss(card.id)}><X size={18} /></IconButton>;
+      status = state.path
+        ? <span className="row__status row__status--ok"><Check size={17} aria-hidden /><span><strong>{t('dl.installed')}</strong>{state.message ? <small>{state.message}</small> : null}</span></span>
+        : <span className="row__status row__status--ok"><Check size={17} aria-hidden /> {t('dl.installed')}</span>;
+      actions = (
+        <>
+          {state.path ? <IconButton label={t('dl.openFolder')} onClick={() => send({ type: 'folder.open', payload: { path: state.path! } })}><FolderOpen size={18} /></IconButton> : null}
+          <IconButton label={t('dlq.remove')} onClick={() => dl.dismiss(card.id)}><X size={18} /></IconButton>
+        </>
+      );
+      break;
+    case 'saved':
+      status = (
+        <span className="row__status row__status--ok">
+          <PackageOpen size={17} aria-hidden />
+          <span><strong>{t('dl.saved')}</strong><small>{state.message}</small></span>
+        </span>
+      );
+      actions = (
+        <>
+          <Button variant="glass" icon={<FolderOpen size={16} />} onClick={() => send({ type: 'folder.open', payload: { path: state.path } })}>{t('dl.openFolder')}</Button>
+          <IconButton label={t('dlq.remove')} onClick={() => dl.dismiss(card.id)}><X size={18} /></IconButton>
+        </>
+      );
       break;
     case 'error':
       status = (

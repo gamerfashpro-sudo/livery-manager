@@ -84,16 +84,24 @@ public sealed record CatalogFacets(FacetItem[] Aircraft);
 
 public sealed record DownloadState
 {
-    public required string Kind { get; init; } // idle, queued, downloading, extracting, installed, updateAvailable, error
+    public required string Kind { get; init; } // idle, queued, downloading, extracting, installed, updateAvailable, error, waitingSite, saved
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? Percent { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? Speed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Message { get; init; }
+    /// <summary>Для saved и installed с «лишними» файлами: папка в Загрузках.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Path { get; init; }
 
     public static DownloadState Idle => new() { Kind = "idle" };
     public static DownloadState Queued => new() { Kind = "queued" };
     public static DownloadState Downloading(double percent, double speed) => new() { Kind = "downloading", Percent = percent, Speed = speed };
     public static DownloadState Extracting => new() { Kind = "extracting" };
     public static DownloadState Installed => new() { Kind = "installed" };
+    /// <summary>Пакет установлен, а остальное из архива (программа, файлы для OC3) лежит в Загрузках.</summary>
+    public static DownloadState InstalledWithExtras(string message, string path) => new() { Kind = "installed", Message = message, Path = path };
+    /// <summary>Сайт просит проверку: открыто окно flightsim.to, ждём, пока пользователь нажмёт Download.</summary>
+    public static DownloadState WaitingSite(string message) => new() { Kind = "waitingSite", Message = message };
+    /// <summary>В Community это не ставится, файлы сохранены в Загрузки.</summary>
+    public static DownloadState Saved(string message, string path) => new() { Kind = "saved", Message = message, Path = path };
     public static DownloadState UpdateAvailable => new() { Kind = "updateAvailable" };
     public static DownloadState Error(string message) => new() { Kind = "error", Message = message };
 }
@@ -102,4 +110,4 @@ public sealed record DownloadEntry(AddonCard Card, DownloadState State);
 
 public sealed record InstalledPackage(string Folder, string Title, Sim Sim, string? Version, long SizeBytes, string? AddonId);
 
-public sealed record AppSettings(string? Community2024, string? Community2020, Sim PreferredSim, long ImageCacheBytes);
+public sealed record AppSettings(string? Community2024, string? Community2020, Sim PreferredSim, long ImageCacheBytes, string DownloadsDir = "");

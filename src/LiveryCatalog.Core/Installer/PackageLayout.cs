@@ -11,8 +11,13 @@ public sealed record PackageRoot(string Prefix, bool HasLayout)
 public static class PackageLayout
 {
     /// <param name="entryPaths">пути файлов архива, разделитель «/»</param>
-    public static List<PackageRoot> FindPackages(IEnumerable<string> entryPaths)
+    public static List<PackageRoot> FindPackages(IEnumerable<string> entryPaths) => FindPackages(entryPaths, null, out _);
+
+    /// <param name="isMsfsManifest">проверка содержимого manifest.json по его пути в архиве; null — верим имени файла</param>
+    /// <param name="rejected">сколько манифестов отсеяно как «не от MSFS»</param>
+    public static List<PackageRoot> FindPackages(IEnumerable<string> entryPaths, Func<string, bool>? isMsfsManifest, out int rejected)
     {
+        rejected = 0;
         var files = entryPaths.Where(p => p.Length > 0 && !p.EndsWith('/')).ToList();
         var set = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
 
@@ -21,6 +26,7 @@ public static class PackageLayout
         {
             if (!Path.GetFileName(p).Equals("manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
             if (p.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (isMsfsManifest != null && !isMsfsManifest(p)) { rejected++; continue; }
             var i = p.LastIndexOf('/');
             roots.Add(i < 0 ? "" : p[..(i + 1)]);
         }

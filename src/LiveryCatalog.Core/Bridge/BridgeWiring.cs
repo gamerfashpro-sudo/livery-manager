@@ -12,6 +12,7 @@ public static class BridgeWiring
     private sealed record ToggleArg(string Id, bool Favorite, AddonCard Card);
     private sealed record RemoveArg(string Folder, Sim Sim);
     private sealed record UrlArg(string Url);
+    private sealed record PathOnlyArg(string Path);
     private sealed record DetailsArg(string Id, string Slug);
     private sealed record CommentsArg(string Id, string Slug, int Page);
     private sealed record FilesArg(string Id);
@@ -25,6 +26,35 @@ public static class BridgeWiring
     public static bool IsSafeExternalUrl(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp);
 
+    /// <summary>Папки Загрузок приложения до первого сохранения нет: если просят открыть именно её, создаём.</summary>
+    public static void EnsureDownloadsDir(string path, SettingsService settings)
+    {
+        try
+        {
+            var want = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var dir = Path.GetFullPath(settings.DownloadsDir()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(want, dir, StringComparison.OrdinalIgnoreCase)) Directory.CreateDirectory(dir);
+        }
+        catch { /* путь некорректный или нет прав: дальше IsAppFolder его отклонит */ }
+    }
+
+    /// <summary>Путь лежит внутри папки Загрузок приложения или одной из папок Community и существует.</summary>
+    public static bool IsAppFolder(string path, SettingsService settings)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0')) return false;
+        string full;
+        try { full = Path.GetFullPath(path); } catch { return false; }
+        if (!Directory.Exists(full)) return false;
+        var roots = new[] { settings.DownloadsDir(), settings.CommunityFor(Sim.MSFS2024), settings.CommunityFor(Sim.MSFS2020) };
+        foreach (var r in roots)
+        {
+            if (string.IsNullOrEmpty(r)) continue;
+            var root = Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if ((full + Path.DirectorySeparatorChar).StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     public static void RegisterLocal(BridgeRouter r, SettingsService settings, FavoritesService favorites, InstalledService installed, IHostUi ui, Action<string>? log = null)
     {
         installed.SizeReady = (sim, folder, size) => r.Emit("installed.size", new SizeEvent(sim, folder, size));
@@ -36,6 +66,13 @@ public static class BridgeWiring
         {
             if (IsSafeExternalUrl(a.Url)) ui.OpenUrl(a.Url);
             else log?.Invoke("link.open отклонён: " + a.Url);
+        });
+        r.Command<PathOnlyArg>("folder.open", a =>
+        {
+            // Открываем только папки приложения: Загрузки и Community, чтобы интерфейс не мог запускать произвольные пути
+            EnsureDownloadsDir(a.Path, settings);
+            if (IsAppFolder(a.Path, settings)) ui.OpenFolder(a.Path);
+            else log?.Invoke("folder.open отклонён: " + a.Path);
         });
         r.Command<ToggleArg>("favorites.toggle", a => favorites.Toggle(a.Id, a.Favorite, a.Card));
 

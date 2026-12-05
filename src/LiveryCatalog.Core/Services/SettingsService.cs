@@ -9,6 +9,8 @@ public sealed class StoredSettings
     public string? Community2020 { get; set; }
     public Sim PreferredSim { get; set; } = Sim.MSFS2024;
     public string Language { get; set; } = "ru";
+    /// <summary>Свой путь для того, что не ставится в Community; null — обычная папка Загрузки системы.</summary>
+    public string? DownloadsDir { get; set; }
 }
 
 /// <summary>Системные диалоги и окно: реализует оболочка приложения, а ядро видит только этот интерфейс.</summary>
@@ -18,6 +20,8 @@ public interface IHostUi
     Task<string?> PickFolderAsync(Sim sim);
     void OpenUrl(string url);
     void WindowCommand(string command); // minimize, maximizeToggle, close
+    /// <summary>Открыть папку в Проводнике. По умолчанию ничего не делает (тесты).</summary>
+    void OpenFolder(string path) { }
 }
 
 public sealed class SettingsService
@@ -27,12 +31,14 @@ public sealed class SettingsService
     private readonly IHostUi _ui;
     private readonly Func<long> _imageCacheBytes;
     private readonly Action _clearImageCache;
+    private readonly Func<string?> _systemDownloads;
     private readonly object _gate = new();
     private StoredSettings _s;
 
-    public SettingsService(JsonStore<StoredSettings> store, SimLocator locator, IHostUi ui, Func<long>? imageCacheBytes = null, Action? clearImageCache = null)
+    public SettingsService(JsonStore<StoredSettings> store, SimLocator locator, IHostUi ui, Func<long>? imageCacheBytes = null, Action? clearImageCache = null, Func<string?>? systemDownloads = null)
     {
         _store = store; _locator = locator; _ui = ui;
+        _systemDownloads = systemDownloads ?? (() => null);
         _imageCacheBytes = imageCacheBytes ?? (() => 0);
         _clearImageCache = clearImageCache ?? (() => { });
         _s = store.Load();
@@ -41,7 +47,18 @@ public sealed class SettingsService
 
     public AppSettings Get() { lock (_gate) return Snapshot(); }
 
-    private AppSettings Snapshot() => new(_s.Community2024, _s.Community2020, _s.PreferredSim, _imageCacheBytes());
+    private AppSettings Snapshot() => new(_s.Community2024, _s.Community2020, _s.PreferredSim, _imageCacheBytes(), DownloadsDirLocked());
+
+    /// <summary>Куда складывается всё, что не ставится в Community: «Загрузки\Livery Catalog».</summary>
+    public string DownloadsDir() { lock (_gate) return DownloadsDirLocked(); }
+
+    private string DownloadsDirLocked()
+    {
+        if (!string.IsNullOrWhiteSpace(_s.DownloadsDir)) return _s.DownloadsDir!;
+        var sys = _systemDownloads();
+        if (string.IsNullOrWhiteSpace(sys)) sys = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        return Path.Combine(sys, "Livery Catalog");
+    }
 
     public string? CommunityFor(Sim sim) { lock (_gate) return sim == Sim.MSFS2024 ? _s.Community2024 : _s.Community2020; }
 

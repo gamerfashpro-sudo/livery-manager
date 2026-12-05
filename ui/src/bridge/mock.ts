@@ -126,6 +126,10 @@ const forceError = qs.has('mockError');
 // ?mockFail — первая попытка каждой загрузки падает; ?mockRemoveFail — удаление из Community падает;
 // ?mockDebug — база доступна в window.__mockDb
 const forceFail = qs.has('mockFail');
+// ?mockSite — сайт просит проверку (окно), ?mockExtras — к пакету прилагается программа; утилиты всегда уходят в Загрузки
+const forceSite = qs.has('mockSite');
+const forceExtras = qs.has('mockExtras');
+const MOCK_DOWNLOADS = 'C:\\Users\\Pilot\\Downloads\\Livery Catalog';
 if (qs.has('mockDebug')) (window as unknown as { __mockDb: AddonCard[] }).__mockDb = DB;
 
 const age = (a: AddonCard) => (END - new Date(a.updatedAt).getTime()) / 86_400_000;
@@ -298,8 +302,15 @@ function startDownload(id: string) {
   dlRun.set(id, run);
   setDl(id, { kind: 'queued' });
   let percent = 0;
+  const waitSite = forceSite && attempt === 1;
+  if (waitSite) {
+    window.setTimeout(() => {
+      if (dlRun.get(id) !== run || dlStates.get(id)?.kind !== 'queued') return;
+      setDl(id, { kind: 'waitingSite', message: 'Сайт просит проверку: откроется окно flightsim.to. Пройдите проверку и нажмите Download, остальное приложение сделает само.' });
+    }, 400);
+  }
   window.setTimeout(() => {
-    if (dlRun.get(id) !== run || dlStates.get(id)?.kind !== 'queued') return; // отменили или перезапустили
+    if (dlRun.get(id) !== run || !['queued', 'waitingSite'].includes(dlStates.get(id)?.kind ?? '')) return; // отменили или перезапустили
     const timer = window.setInterval(() => {
       percent = Math.min(100, percent + 3 + Math.random() * 6);
       if (willFail && percent > 55) {
@@ -310,13 +321,20 @@ function startDownload(id: string) {
       if (percent >= 100) {
         window.clearInterval(timer);
         setDl(id, { kind: 'extracting' });
-        window.setTimeout(() => setDl(id, { kind: 'installed' }), 1400);
+        window.setTimeout(() => {
+          const card = DB.find((a) => a.id === id);
+          if (card?.category === 'utility') {
+            setDl(id, { kind: 'saved', path: MOCK_DOWNLOADS + '\\' + card.title, message: 'В архиве программа или установщик (.exe, .msi), а не пакет для Community. Сохранено в Загрузки: запустите установщик сами.' });
+          } else if (forceExtras) {
+            setDl(id, { kind: 'installed', path: MOCK_DOWNLOADS + '\\Tool', message: 'Пакет установлен в Community. Остальное из архива (программа или файлы для OC3) сохранено в Загрузки.' });
+          } else setDl(id, { kind: 'installed' });
+        }, 1400);
         return;
       }
       setDl(id, { kind: 'downloading', percent, speed: (2.4 + Math.random() * 2.6) * 1024 * 1024 });
     }, 260);
     dlTimers.set(id, timer);
-  }, 700);
+  }, waitSite ? 3000 : 700);
 }
 
 // ───────── Настройки ─────────
@@ -335,6 +353,7 @@ function loadSettings(): AppSettings {
     community2020: p && 'community2020' in p ? p.community2020 ?? null : base[1],
     preferredSim: p?.preferredSim ?? 'MSFS2024',
     imageCacheBytes: imageCache,
+    downloadsDir: MOCK_DOWNLOADS,
   };
 }
 function saveSettings(s: AppSettings) {
@@ -492,6 +511,7 @@ export function mockSend(msg: OutMessage): void {
     setDl(msg.payload.id, { kind: 'idle' });
     return;
   }
+  if (msg.type === 'folder.open') { console.info('[mock] открыть папку:', msg.payload.path); (window as unknown as { __mockOpened?: string[] }).__mockOpened = [...((window as unknown as { __mockOpened?: string[] }).__mockOpened ?? []), msg.payload.path]; return; }
   if (msg.type === 'link.open') { console.info('[mock] открыть во внешнем браузере:', msg.payload.url); return; }
   console.info('[mock bridge]', msg);
 }

@@ -13,6 +13,20 @@ public interface IDownloadSource
     Task FetchAsync(DownloadTicket ticket, string destPath, IProgress<(long done, long? total)> progress, CancellationToken ct);
 }
 
+public sealed record BrowserFile(string Path, string? FileName);
+
+/// <summary>
+/// Скачивание через настоящую страницу сайта: открывается окно, пользователь проходит проверку (Turnstile) и жмёт Download,
+/// а приложение перехватывает файл. Нужно, когда API без проверки файл не отдаёт.
+/// </summary>
+public interface IBrowserDownloader
+{
+    /// <param name="pageUrl">страница аддона на сайте</param>
+    /// <param name="destDir">куда положить скачанный файл</param>
+    /// <param name="hint">подсказка в окне, например «файл 1 из 2»</param>
+    Task<BrowserFile> DownloadAsync(string pageUrl, string destDir, string hint, IProgress<(long done, long? total)> progress, CancellationToken ct);
+}
+
 /// <summary>
 /// Разбор ответа files/download. Форма (url / upSellModal / error) взята из кода сайта, живым ответом пока не подтверждена,
 /// поэтому разбор терпимый: ссылку ищем в нескольких местах.

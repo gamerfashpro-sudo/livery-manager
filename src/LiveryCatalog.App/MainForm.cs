@@ -95,7 +95,7 @@ public sealed class MainForm : Form
         var cacheDir = Path.Combine(core.Profile.ProfilePath, "Cache");
         var settings = new SettingsService(
             new JsonStore<StoredSettings>(AppPaths.File("settings.json")), new SimLocator(), host,
-            imageCacheBytes: () => DirSize(cacheDir),
+            imageCacheBytes: () => DirSize(cacheDir), systemDownloads: KnownFolders.Downloads,
             clearImageCache: () => _ui.RunAsync(() => core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache)).GetAwaiter().GetResult());
         var favorites = new FavoritesService(new JsonStore<StoredFavorites>(AppPaths.File("favorites.json")));
         var registry = new InstallRegistry(AppPaths.File("installed.json"));
@@ -115,7 +115,7 @@ public sealed class MainForm : Form
         var catalog = new CatalogService(_transport, log: Log, onCards: cards => downloads?.NoteCards(cards));
         downloads = new DownloadManager(
             new FlightsimDownloadSource(_transport, new HttpFileFetcher(_http)), new PackageInstaller(), registry, settings,
-            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log);
+            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!));
         _downloads = downloads;
         var account = new AccountService(_transport, new LoginUi(this, _ui, _env!), Log);
 

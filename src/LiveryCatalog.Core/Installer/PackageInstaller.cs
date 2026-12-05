@@ -6,8 +6,24 @@ using LiveryCatalog.Core.Contract;
 
 namespace LiveryCatalog.Core.Installer;
 
-public sealed record InstallRequest(string ArchivePath, string CommunityDir, string FolderHint, IProgress<double>? Progress = null);
-public sealed record InstallResult(IReadOnlyList<string> Folders, IReadOnlyList<string> Warnings, bool Replaced);
+public sealed record InstallRequest(string ArchivePath, string CommunityDir, string FolderHint, IProgress<double>? Progress = null)
+{
+    /// <summary>Куда складывать то, что в Community не кладётся (программы, .ptp, файлы без manifest.json). null — не складывать, а отказать ошибкой.</summary>
+    public string? SaveDir { get; init; }
+    /// <summary>Имя файла, как его назвал сайт; нужно, если скачан не архив, а отдельный файл.</summary>
+    public string? FileName { get; init; }
+    /// <summary>Категория аддона на сайте — подсказка для объяснения, если пакета нет.</summary>
+    public bool IsUtility { get; init; }
+}
+
+public sealed record InstallResult(IReadOnlyList<string> Folders, IReadOnlyList<string> Warnings, bool Replaced)
+{
+    /// <summary>Папка (или файл) в Загрузках, куда попало содержимое, не подходящее для Community.</summary>
+    public string? SavedPath { get; init; }
+    /// <summary>Код причины (route.*); для пакетов с «лишними» файлами — route.extras.</summary>
+    public string? SavedReason { get; init; }
+    public string? SavedNote => SavedReason == null ? null : Messages.Get(SavedReason, SavedPath ?? "");
+}
 
 public sealed record InstallLimits(int MaxEntries = 300_000, long MaxBytes = 64L << 30);
 
@@ -30,13 +46,23 @@ public sealed class PackageInstaller
         catch { return null; } // не смогли узнать — не блокируем установку
     }
 
-    public InstallResult Install(InstallRequest req, CancellationToken ct = default)
+    public InstallResult Install(InstallRequest req, CancellationToken ct = default) => Install(req, ct, 0);
+
+    private InstallResult Install(InstallRequest req, CancellationToken ct, int depth)
     {
         switch (ArchiveSniffer.Detect(req.ArchivePath))
         {
-            case ArchiveKind.Rar: throw new UserException("archive.rar");
-            case ArchiveKind.SevenZip: throw new UserException("archive.7z");
-            case ArchiveKind.Unknown: throw new UserException("archive.unknown");
+            case ArchiveKind.Rar:
+                if (req.SaveDir == null) throw new UserException("archive.rar");
+                return SaveRaw(req, "route.rar", ".rar", RawKind.Other);
+            case ArchiveKind.SevenZip:
+                if (req.SaveDir == null) throw new UserException("archive.7z");
+                return SaveRaw(req, "route.7z", ".7z", RawKind.Other);
+            case ArchiveKind.Unknown:
+                // Не архив: программу, PDF или другой файл сохраняем как есть; пустое и веб-страницу считаем ошибкой скачивания
+                var raw = ContentClassifier.SniffRaw(req.ArchivePath);
+                if (req.SaveDir == null || raw is RawKind.Empty or RawKind.Html) throw new UserException("archive.unknown");
+                return SaveRaw(req, raw == RawKind.Program ? "route.program" : "route.file", "", raw);
         }
 
         var community = Path.GetFullPath(req.CommunityDir);
@@ -51,8 +77,20 @@ public sealed class PackageInstaller
             var entries = Validate(zip);
             var names = entries.Select(e => e.Path).ToList();
 
-            var roots = PackageLayout.FindPackages(names);
-            if (roots.Count == 0) throw new UserException(PackageLayout.LooksLikePtp(names) ? "pkg.ptp" : "pkg.none");
+            var byPath = entries.Where(e => !e.IsDirectory).GroupBy(e => e.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Entry, StringComparer.OrdinalIgnoreCase);
+            bool IsMsfs(string manifestPath)
+            {
+                try { return !byPath.TryGetValue(manifestPath, out var e) || ContentClassifier.LooksLikeMsfsManifest(ContentClassifier.ReadManifestText(e)); }
+                catch (Exception ex) when (ex is InvalidDataException or IOException) { return true; } // повреждённый архив обнаружится при распаковке
+            }
+            var roots = PackageLayout.FindPackages(names, IsMsfs, out var rejected);
+            if (roots.Count == 0)
+            {
+                // Архив в архиве: внутри лежат zip с пакетами
+                if (depth == 0 && TryNested(req, entries, ct) is { } nested) return nested;
+                if (req.SaveDir == null) throw new UserException(PackageLayout.LooksLikePtp(names) ? "pkg.ptp" : "pkg.none");
+                return SaveExtracted(req, entries, ContentClassifier.ReasonFor(names, rejected, req.IsUtility), ct);
+            }
 
             var plan = PlanDestinations(roots, req.FolderHint);
             var toExtract = entries
@@ -73,7 +111,8 @@ public sealed class PackageInstaller
                 Directory.CreateDirectory(staging);
                 Extract(toExtract.Select(x => (x.e, x.root!)).ToList(), staging, total, req.Progress, ct);
                 var replaced = Swap(plan.Select(p => p.Folder).ToList(), staging, community, ct);
-                return new InstallResult(plan.Select(p => p.Folder).ToList(), warnings, replaced);
+                var done = new InstallResult(plan.Select(p => p.Folder).ToList(), warnings, replaced);
+                return req.SaveDir == null || plan.Any(p => p.Root.IsArchiveRoot) ? done : WithExtras(done, req, entries, plan, ct);
             }
             finally
             {
@@ -190,6 +229,100 @@ public sealed class PackageInstaller
             try { File.SetLastWriteTimeUtc(target, item.Entry.LastWriteTime.UtcDateTime); } catch { /* дата не критична */ }
         }
         progress?.Report(1.0);
+    }
+
+    // ───────── то, что в Community не кладётся: сохраняем в Загрузки
+
+    /// <summary>Внутри архива лежат zip-архивы с пакетами: ставим пакеты из них. Глубина — один уровень.</summary>
+    private InstallResult? TryNested(InstallRequest req, List<Item> entries, CancellationToken ct)
+    {
+        var inner = entries.Where(e => !e.IsDirectory && ContentClassifier.IsZipName(e.Path)).Take(30).ToList();
+        if (inner.Count == 0) return null;
+        var parent = Directory.GetParent(Path.GetFullPath(req.CommunityDir))?.FullName ?? req.CommunityDir;
+        var tmp = Path.Combine(parent, StagingDirName, "nested-" + Guid.NewGuid().ToString("N"));
+        var folders = new List<string>(); var warnings = new List<string>(); var replaced = false;
+        try
+        {
+            Directory.CreateDirectory(tmp);
+            var n = 0;
+            foreach (var it in inner)
+            {
+                ct.ThrowIfCancellationRequested();
+                var file = Path.Combine(tmp, $"{n++}.zip");
+                try
+                {
+                    using (var src = it.Entry.Open()) using (var dst = File.Create(file)) src.CopyTo(dst);
+                    var r = Install(req with { ArchivePath = file, FolderHint = Path.GetFileNameWithoutExtension(it.Path), SaveDir = null, Progress = null }, ct, 1);
+                    folders.AddRange(r.Folders); warnings.AddRange(r.Warnings); replaced |= r.Replaced;
+                }
+                catch (UserException e) when (e.Code.StartsWith("pkg.") || e.Code.StartsWith("archive.")) { /* внутри нет пакета — пропускаем */ }
+                catch (InvalidDataException) { /* повреждённый вложенный архив */ }
+            }
+        }
+        catch (IOException e) { throw new UserException("install.io", e.Message); }
+        finally { TryDelete(tmp); TryDeleteIfEmpty(Path.Combine(parent, StagingDirName)); }
+        return folders.Count == 0 ? null : new InstallResult(folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), warnings, replaced);
+    }
+
+    /// <summary>Рядом с пакетами лежали программа или файлы для OC3 — кладём их в Загрузки, пакеты уже стоят в Community.</summary>
+    private InstallResult WithExtras(InstallResult done, InstallRequest req, List<Item> entries, List<Dest> plan, CancellationToken ct)
+    {
+        var extras = entries.Where(e => !e.IsDirectory && !plan.Any(p => e.Path.StartsWith(p.Root.Prefix, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (extras.Count == 0 || !ContentClassifier.HasNotableExtras(extras.Select(e => e.Path))) return done;
+        try
+        {
+            var saved = SaveExtracted(req, extras, "route.extras", ct);
+            return done with { SavedPath = saved.SavedPath, SavedReason = "route.extras" };
+        }
+        catch (UserException e) { return done with { Warnings = done.Warnings.Append(e.Message).ToList() }; } // пакеты уже установлены, это не повод считать установку неудачной
+    }
+
+    private InstallResult SaveExtracted(InstallRequest req, List<Item> items, string reason, CancellationToken ct)
+    {
+        var files = items.Where(i => !i.IsDirectory).ToList();
+        var total = files.Sum(i => i.Entry.Length);
+        var saveDir = Path.GetFullPath(req.SaveDir!);
+        try { Directory.CreateDirectory(saveDir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UserException("save.io", e.Message); }
+        CheckSpace(saveDir, total);
+
+        var leaf = UniqueDir(saveDir, PackageLayout.SanitizeFolderName(req.FolderHint, "addon"));
+        var dest = new Dest(new PackageRoot("", false), leaf);
+        try
+        {
+            Extract(files.Select(f => (f, dest)).ToList(), saveDir, total, req.Progress, ct);
+        }
+        catch { TryDelete(Path.Combine(saveDir, leaf)); throw; }
+        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false) { SavedPath = Path.Combine(saveDir, leaf), SavedReason = reason };
+    }
+
+    private InstallResult SaveRaw(InstallRequest req, string reason, string defaultExt, RawKind kind)
+    {
+        var saveDir = Path.GetFullPath(req.SaveDir!);
+        try { Directory.CreateDirectory(saveDir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UserException("save.io", e.Message); }
+        var leaf = UniqueDir(saveDir, PackageLayout.SanitizeFolderName(req.FolderHint, "addon"));
+        var dir = Path.Combine(saveDir, leaf);
+
+        var name = PackageLayout.SanitizeFolderName(Path.GetFileName((req.FileName ?? "").Replace('\\', '/')), "");
+        if (name.Length == 0) name = PackageLayout.SanitizeFolderName(req.FolderHint, "addon");
+        var ext = Path.GetExtension(name);
+        if (ext.Length == 0 || ext.Length > 8) name += ContentClassifier.GuessExtension(kind, defaultExt);
+        try { File.Move(req.ArchivePath, Path.Combine(dir, name)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(dir);
+            throw new UserException("save.io", e.Message);
+        }
+        req.Progress?.Report(1.0);
+        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false) { SavedPath = dir, SavedReason = reason };
+    }
+
+    /// <summary>Создаёт новую папку «имя», «имя (2)»… — чужие файлы пользователя никогда не перезаписываем.</summary>
+    private static string UniqueDir(string parent, string name)
+    {
+        var unique = name; var n = 2;
+        while (Directory.Exists(Path.Combine(parent, unique)) || File.Exists(Path.Combine(parent, unique))) unique = $"{name} ({n++})";
+        Directory.CreateDirectory(Path.Combine(parent, unique));
+        return unique;
     }
 
     // ───────── замена в Community

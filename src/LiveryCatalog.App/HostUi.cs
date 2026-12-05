@@ -30,6 +30,13 @@ public sealed class HostUi : IHostUi
         catch (Exception e) { FileLog.Write("Не удалось открыть ссылку: " + e.Message); }
     }
 
+    // Путь уже проверен в BridgeWiring.IsAppFolder (только Загрузки приложения и Community)
+    public void OpenFolder(string path)
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true }); }
+        catch (Exception e) { FileLog.Write("Не удалось открыть папку: " + e.Message); }
+    }
+
     public void WindowCommand(string command) => _ui.Post(() =>
     {
         switch (command)

@@ -12,7 +12,7 @@ import { useSettings } from './settings';
 import { useToast } from './toast';
 
 const IDLE: DownloadState = { kind: 'idle' };
-const isActive = (s: DownloadState) => s.kind === 'queued' || s.kind === 'downloading' || s.kind === 'extracting';
+const isActive = (s: DownloadState) => s.kind === 'queued' || s.kind === 'downloading' || s.kind === 'extracting' || s.kind === 'waitingSite';
 
 // Запрос на выбор файлов: показывается, когда у аддона несколько файлов
 export interface PickerRequest {
@@ -85,8 +85,17 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         setTick((n) => n + 1);
         // «Установлено» без предшествующей загрузки (например, снимок) тостом не отмечаем
         if (isActive(before)) {
-          toast({ kind: 'success', title: tRef.current('toast.installed'), text: known?.title });
+          toast({
+            kind: 'success', title: tRef.current('toast.installed'), text: known?.title,
+            action: state.path ? { label: tRef.current('dl.openFolder'), onClick: () => send({ type: 'folder.open', payload: { path: state.path! } }) } : undefined,
+          });
         }
+      } else if (state.kind === 'saved' && before.kind !== 'saved') {
+        // Не ошибка и не установка: файл скачан, но в Community он не нужен
+        toast({
+          kind: 'success', title: tRef.current('toast.saved'), text: known?.title,
+          action: { label: tRef.current('dl.openFolder'), onClick: () => send({ type: 'folder.open', payload: { path: state.path } }) },
+        });
       } else if (state.kind === 'error' && before.kind !== 'error') {
         toast({
           kind: 'error',
