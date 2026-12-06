@@ -50,8 +50,8 @@ public static class Messages
         ["save.io"] = ("Не удалось сохранить файлы в Загрузки: {0}", "Couldn't save the files to Downloads: {0}"),
         ["route.program"] = ("В архиве программа или установщик (.exe, .msi), а не пакет для Community. Сохранено в Загрузки: запустите установщик сами.",
                              "The download is a program or installer (.exe, .msi), not a Community package. Saved to Downloads: run the installer yourself."),
-        ["route.ptp"] = ("Это ливрея для OC3 (файлы .ptp), в Community она не ставится. Сохранено в Загрузки: импортируйте файл через OC3.",
-                         "This is an OC3 livery (.ptp files); it isn't installed into Community. Saved to Downloads: import it with OC3."),
+        ["route.ptp"] = ("Это ливрея для OC3 (файлы .ptp), в Community она не ставится. Сохранено в Загрузки: импортируйте файл через OC3 или включите в Настройках компонент для .ptp, и такие ливреи будут ставиться сами.",
+                         "This is an OC3 livery (.ptp files); it isn't installed into Community. Saved to Downloads: import it with OC3 or turn on the .ptp component in Settings so such liveries install themselves."),
         ["route.looseSim"] = ("В архиве файлы для симулятора без manifest.json (SimObjects, текстуры и т.п.), автоматически класть их некуда. Сохранено в Загрузки: разместите по инструкции автора.",
                               "The archive has simulator files without a manifest.json (SimObjects, textures…), so there is no automatic place for them. Saved to Downloads: place them following the author's instructions."),
         ["route.notMsfs"] = ("manifest.json в архиве не от пакета MSFS, поэтому в Community он не ставится. Сохранено в Загрузки.",
@@ -72,6 +72,22 @@ public static class Messages
                            "The site asks for a verification: a flightsim.to window will open. Pass the check and press Download; the app does the rest."),
         ["dl.browserClosed"] = ("Окно сайта закрыто, файл не получен.", "The site window was closed; no file was received."),
         ["dl.browserFailed"] = ("Скачивание через окно сайта оборвалось: {0}", "The download in the site window was interrupted: {0}"),
+        ["pmdg.merged"] = ("Ливрея PMDG добавлена в пакет {0} (файлов: {1}).", "PMDG livery added to the {0} package ({1} files)."),
+        ["pmdg.noTarget"] = ("Не нашли в Community пакет pmdg-aircraft-…-liveries для самолёта «{0}»: самолёт не установлен или у него другое имя. Сохранено в Загрузки: добавьте ливрею вручную.",
+                             "No pmdg-aircraft-…-liveries package for «{0}» was found in Community: the aircraft isn't installed or is named differently. Saved to Downloads: add the livery manually."),
+        ["pmdg.ambiguous"] = ("Для самолёта «{0}» нашлось несколько пакетов-компаньонов, не знаем, в какой класть. Сохранено в Загрузки.",
+                              "Several companion packages matched «{0}», so we don't know which one to use. Saved to Downloads."),
+        ["pmdg.layoutBroken"] = ("layout.json в пакете {0} не читается, поэтому мы его не трогаем. Сохранено в Загрузки.",
+                                 "The layout.json in {0} can't be read, so we leave it alone. Saved to Downloads."),
+        ["pmdg.p3d"] = ("Это ливрея для P3D/FSX (папки Texture.*), в MSFS она не работает. Сохранено в Загрузки.",
+                        "This is a P3D/FSX livery (Texture.* folders) and doesn't work in MSFS. Saved to Downloads."),
+        ["route.ptpFailed"] = ("Не удалось распаковать .ptp: {0} Файлы сохранены в Загрузки.", "Couldn't unpack the .ptp: {0} The files are saved to Downloads."),
+        ["ptp.empty"] = ("В файле .ptp нет ливрей.", "The .ptp contains no liveries."),
+        ["ptp.notInstalled"] = ("Компонент для .ptp не установлен. Включите его в Настройках.", "The .ptp component isn't installed. Turn it on in Settings."),
+        ["ptp.download"] = ("Не удалось скачать компонент для .ptp: {0}", "Couldn't download the .ptp component: {0}"),
+        ["ptp.badPackage"] = ("В скачанном архиве нет PtpExtractor.exe или CabLib.dll, компонент не установлен.", "The downloaded archive has no PtpExtractor.exe or CabLib.dll; the component wasn't installed."),
+        ["ptp.failed"] = ("Распаковщик .ptp завершился с ошибкой: {0}", "The .ptp extractor failed: {0}"),
+        ["ptp.timeout"] = ("Распаковщик .ptp не ответил за 5 минут.", "The .ptp extractor didn't finish in 5 minutes."),
         ["remove.badName"] = ("Недопустимое имя папки: «{0}».", "Invalid folder name: “{0}”."),
         ["remove.missing"] = ("Папки «{0}» уже нет в Community.", "The folder “{0}” is no longer in Community."),
         ["remove.busy"] = ("Не удалось удалить «{0}»: {1}", "Couldn't remove “{0}”: {1}"),
@@ -88,5 +104,6 @@ public static class Messages
 public sealed class UserException : Exception
 {
     public string Code { get; }
-    public UserException(string code, params object[] args) : base(Messages.Get(code, args)) => Code = code;
+    public object[] Args { get; }
+    public UserException(string code, params object[] args) : base(Messages.Get(code, args)) { Code = code; Args = args; }
 }

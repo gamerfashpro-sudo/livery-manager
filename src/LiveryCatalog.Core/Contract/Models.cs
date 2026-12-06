@@ -79,7 +79,8 @@ public sealed record AddonFile(int Id, string Title, string FileName, long SizeB
 public sealed record CatalogQuery(string Search, string Sim, string Category, string Aircraft, SortKey Sort, int Page, int PageSize);
 public sealed record TrendingQuery(int Days, string Category, int Page, int PageSize);
 public sealed record CatalogPage(AddonCard[] Items, int Total, bool HasMore);
-public sealed record FacetItem(string Value, string Label);
+/// <summary>Count — сколько у сайта аддонов для этого самолёта; 0, если сайт не сообщил.</summary>
+public sealed record FacetItem(string Value, string Label, int Count = 0);
 public sealed record CatalogFacets(FacetItem[] Aircraft);
 
 public sealed record DownloadState

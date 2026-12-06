@@ -20,6 +20,7 @@ public sealed class MainForm : Form
     private CoreWebView2Environment? _env;
     private BridgeRouter? _router;
     private DownloadManager? _downloads;
+    private PtpTool? _ptp;
     private WebViewTransport? _transport;
     private HttpClient? _http;
 
@@ -113,9 +114,11 @@ public sealed class MainForm : Form
 
         DownloadManager? downloads = null;
         var catalog = new CatalogService(_transport, log: Log, onCards: cards => downloads?.NoteCards(cards));
+        var ptp = new PtpTool(Path.Combine(AppPaths.Root, "tools"));
         downloads = new DownloadManager(
             new FlightsimDownloadSource(_transport, new HttpFileFetcher(_http)), new PackageInstaller(), registry, settings,
-            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!));
+            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!), ptp: ptp);
+        _ptp = ptp;
         _downloads = downloads;
         var account = new AccountService(_transport, new LoginUi(this, _ui, _env!), Log);
 
@@ -123,6 +126,7 @@ public sealed class MainForm : Form
         BridgeWiring.RegisterCatalog(_router, catalog);
         BridgeWiring.RegisterDownloads(_router, downloads);
         BridgeWiring.RegisterAccount(_router, account);
+        BridgeWiring.RegisterPtp(_router, _ptp!);
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

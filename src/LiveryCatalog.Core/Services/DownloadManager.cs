@@ -25,6 +25,7 @@ public sealed class DownloadManager
     private readonly string _tempDir;
     private readonly SemaphoreSlim _slots;
     private readonly IBrowserDownloader? _browser;
+    private readonly IPtpExtractor? _ptp;
     private readonly SemaphoreSlim _browserGate = new(1); // окно сайта одно: проверки идут по очереди
 
     private readonly object _gate = new();
@@ -34,9 +35,9 @@ public sealed class DownloadManager
     private readonly List<Task> _running = new();
 
     public DownloadManager(IDownloadSource source, PackageInstaller installer, InstallRegistry registry, SettingsService settings,
-        Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2, IBrowserDownloader? browser = null)
+        Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null)
     {
-        _browser = browser;
+        _browser = browser; _ptp = ptp;
         _source = source; _installer = installer; _registry = registry; _settings = settings;
         _emit = emit; _tempDir = tempDir; _log = log ?? (_ => { });
         _slots = new SemaphoreSlim(maxParallel);
@@ -173,6 +174,7 @@ public sealed class DownloadManager
 
             var folders = new List<string>();
             string? savedPath = null, savedNote = null; // что не подошло для Community и лежит в Загрузках
+            string? mergedPath = null, mergedNote = null; // ливреи PMDG, добавленные в пакет-компаньон
             var saveDir = _settings.DownloadsDir();
             for (var i = 0; i < fileIds.Length; i++)
             {
@@ -217,7 +219,7 @@ public sealed class DownloadManager
                 Set(id, job, DownloadState.Extracting);
                 var result = _installer.Install(new InstallRequest(archive, community, job.Card.Title)
                 {
-                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility,
+                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility, Ptp = _ptp,
                 }, ct);
                 folders.AddRange(result.Folders);
                 foreach (var w in result.Warnings) _log($"{job.Card.Title}: {w}");
@@ -225,6 +227,11 @@ public sealed class DownloadManager
                 {
                     savedPath = result.SavedPath; savedNote = result.SavedNote;
                     _log($"{job.Card.Title}: {result.SavedReason} → {result.SavedPath}");
+                }
+                if (result.MergedPath != null)
+                {
+                    mergedPath = result.MergedPath; mergedNote = mergedNote == null ? result.MergedNote : mergedNote + " " + result.MergedNote;
+                    _log($"{job.Card.Title}: {result.MergedNote}");
                 }
                 try { File.Delete(archive); } catch { /* временная папка всё равно удаляется в конце */ } // место нужно следующему файлу
             }
@@ -235,6 +242,7 @@ public sealed class DownloadManager
 
             lock (_gate) _derived.Remove(id);
             if (folders.Count == 0 && savedPath != null) Set(id, job, DownloadState.Saved(savedNote ?? "", savedPath));
+            else if (folders.Count == 0 && mergedPath != null) Set(id, job, DownloadState.InstalledWithExtras(mergedNote ?? "", mergedPath));
             else if (savedPath != null) Set(id, job, DownloadState.InstalledWithExtras(savedNote ?? "", savedPath));
             else Set(id, job, DownloadState.Installed);
         }

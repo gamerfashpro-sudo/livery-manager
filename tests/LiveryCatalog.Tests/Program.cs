@@ -3,6 +3,7 @@ using LiveryCatalog.Tests;
 MapperTests.Register();
 InstallerTests.Register();
 RoutingTests.Register();
+PmdgTests.Register();
 CommunityTests.Register();
 BridgeTests.Register();
 CatalogTests.Register();

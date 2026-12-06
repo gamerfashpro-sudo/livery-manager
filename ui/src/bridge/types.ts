@@ -146,7 +146,7 @@ export interface CatalogPage {
 }
 
 export interface CatalogFacets {
-  aircraft: { value: string; label: string }[];
+  aircraft: { value: string; label: string; count?: number }[];
 }
 
 // Сообщения интерфейс → C#
@@ -173,6 +173,8 @@ export interface TrendingQuery {
   page: number;
   pageSize: number;
 }
+
+export interface PtpStatus { installed: boolean; version: string | null; source: string }
 
 export interface AccountStatus {
   loggedIn: boolean;
@@ -202,6 +204,9 @@ export interface RequestMap {
   // Вошёл ли пользователь на flightsim.to. login открывает окно сайта и возвращается, когда его закрыли
   'account.status': [void, AccountStatus];
   'account.login': [void, AccountStatus];
+  'ptp.status': [void, PtpStatus];
+  'ptp.install': [void, PtpStatus];
+  'ptp.remove': [void, PtpStatus];
   'installed.list': [void, InstalledPackage[]];
   // Удаляет папку из Community; при ошибке промис отклоняется с текстом
   'installed.remove': [{ folder: string; sim: Sim }, void]; // одно и то же имя папки может быть в Community обоих симуляторов

@@ -53,6 +53,21 @@ const AIRCRAFT = [
   'Airbus A330-900', 'Boeing 777-300ER', 'Embraer E175', 'Cessna 172 Skyhawk',
 ] as const;
 
+// Только для списка в фильтре: настоящий каталог содержит сотни самолётов (в моке по ним нет карточек)
+const FACET_EXTRA = [
+  'Airbus A319', 'Airbus A321neo', 'Airbus A380-800', 'Airbus A340-600', 'Airbus A300-600',
+  'Boeing 737-700', 'Boeing 737-900', 'Boeing 747-8', 'Boeing 747-400', 'Boeing 757-200', 'Boeing 767-300ER', 'Boeing 777-200ER', 'Boeing 787-10',
+  'PMDG 737-800', 'PMDG 777-300ER', 'PMDG 737-600',
+  'Cessna 152', 'Cessna 208B Grand Caravan', 'Cessna Citation CJ4', 'Cessna Citation Longitude',
+  'Diamond DA40', 'Diamond DA62', 'Cirrus SR22', 'Cirrus Vision Jet',
+  'Embraer E170', 'Embraer E195-E2', 'Embraer Phenom 300',
+  'de Havilland DHC-6 Twin Otter', 'de Havilland DHC-2 Beaver', 'de Havilland Dash 8 Q400',
+  'ATR 42-600', 'ATR 72-600', 'Bombardier CRJ-700', 'Bombardier Challenger 650',
+  'Pilatus PC-12', 'Pilatus PC-6', 'Beechcraft King Air 350i', 'Beechcraft Bonanza G36',
+  'Robin DR400', 'Zlin Z-142', 'Icon A5', 'Tecnam P2008', 'Black Square Baron 58', 'Just Flight Hawk T1',
+  'Working Title CJ4', 'Fokker F28', 'Saab 340', 'Antonov An-225',
+];
+
 const MODS = [
   'Enhanced Flight Model', 'Realistic Sound Pack', 'Cockpit Texture Overhaul',
   'Night Lighting Improvements', 'Wing Flex Fix', 'EFB Tablet Integration',
@@ -343,6 +358,7 @@ const SET_KEY = 'mock.settings';
 const DEF_2024 = 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community';
 const DEF_2020 = 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.FlightSimulator_8wekyb3d8bbwe\\LocalCache\\Packages\\Community';
 let imageCache = 148 * 1024 * 1024;
+let ptpOn = (() => { try { return localStorage.getItem('mock.ptp') === '1'; } catch { return false; } })();
 let accountIn = (() => { try { return localStorage.getItem('mock.account') === '1'; } catch { return false; } })();
 function loadSettings(): AppSettings {
   let p: Partial<AppSettings> | null = null;
@@ -387,7 +403,7 @@ export async function mockRequest<K extends keyof RequestMap>(
     }
     case 'catalog.facets':
       await delay(100, 200);
-      return { aircraft: AIRCRAFT.map((a) => ({ value: aircraftSlug(a), label: a })) } as RequestMap[K][1];
+      return { aircraft: [...AIRCRAFT.map((a, i) => ({ value: aircraftSlug(a), label: a, count: 4200 - i * 430 })), ...FACET_EXTRA.map((a, i) => ({ value: aircraftSlug(a), label: a, count: qs.has('mockNoCounts') ? undefined : 900 - i * 17 }))].map((f) => (qs.has('mockNoCounts') ? { value: f.value, label: f.label } : f)) } as RequestMap[K][1];
     case 'favorites.list':
       return loadFavs() as RequestMap[K][1];
     case 'addon.details': {
@@ -457,6 +473,20 @@ export async function mockRequest<K extends keyof RequestMap>(
       saveSettings(next);
       return { settings: next, found } as RequestMap[K][1];
     }
+    case 'ptp.status':
+      await delay(100, 250);
+      return { installed: ptpOn, version: ptpOn ? 'v1.0.2' : null, source: 'github.com/StarNumber12046/PMDG-Livery-Extractor' } as RequestMap[K][1];
+    case 'ptp.install':
+      await delay(900, 1400);
+      if (qs.has('mockPtpError')) throw new Error('Не удалось скачать компонент для .ptp: HTTP 404');
+      ptpOn = true;
+      try { localStorage.setItem('mock.ptp', '1'); } catch { /* приватный режим */ }
+      return { installed: true, version: 'v1.0.2', source: 'github.com/StarNumber12046/PMDG-Livery-Extractor' } as RequestMap[K][1];
+    case 'ptp.remove':
+      await delay(150, 300);
+      ptpOn = false;
+      try { localStorage.removeItem('mock.ptp'); } catch { /* приватный режим */ }
+      return { installed: false, version: null, source: 'github.com/StarNumber12046/PMDG-Livery-Extractor' } as RequestMap[K][1];
     case 'account.status':
       await delay(150, 350);
       if (qs.has('mockAccountError')) throw new Error('flightsim.to не ответил (HTTP 503)');

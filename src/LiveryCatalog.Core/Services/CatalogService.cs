@@ -99,7 +99,7 @@ public sealed class CatalogService
                     {
                         var value = it.Str("id", it.Str("slug", it.Str("value")));
                         var label = it.Str("label", it.Str("name", it.Str("title")));
-                        if (value.Length > 0 && label.Length > 0) found.TryAdd(value, new FacetItem(value, label));
+                        if (value.Length > 0 && label.Length > 0) found.TryAdd(value, new FacetItem(value, label, Math.Max(0, it.Int("count", it.Int("total", 0)))));
                     }
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { _log("fetch-filters: " + e.Message); }

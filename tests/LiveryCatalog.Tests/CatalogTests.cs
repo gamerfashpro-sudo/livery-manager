@@ -257,6 +257,16 @@ public static class CatalogTests
             Eq("/backend/search/fetch-filters", c.Urls.Single());
             Seq(new[] { "fbw-a32nx", "pmdg-737" }, f.Aircraft.Select(x => x.Value));
             Eq("PMDG 737", f.Aircraft.Single(x => x.Value == "pmdg-737").Label);
+            Eq(2341, f.Aircraft.Single(x => x.Value == "pmdg-737").Count, "количество аддонов приходит с сайта");
+            Eq(4521, f.Aircraft.Single(x => x.Value == "fbw-a32nx").Count);
+        });
+
+        Test("Facets: нет count или он отрицательный — 0, список не ломается; count уходит в интерфейс как count", () =>
+        {
+            var c = new FakeClient { Reply = _ => Json("{\"baseProducts\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\",\"count\":-5}]}") };
+            var f = new CatalogService(c).FacetsAsync().GetAwaiter().GetResult();
+            Seq(new[] { 0, 0 }, f.Aircraft.Select(x => x.Count));
+            True(System.Text.Json.JsonSerializer.Serialize(new FacetItem("a", "A", 7), LiveryCatalog.Core.Contract.Json.Options).Contains("\"count\":7"));
         });
     }
 }

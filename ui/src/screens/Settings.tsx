@@ -1,8 +1,8 @@
 // Настройки: папки Community, язык, кэш изображений.
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, Check, FolderOpen, Loader2, LogIn, ScanSearch, Trash2, X } from 'lucide-react';
+import { AlertCircle, Check, Download, ExternalLink, FolderOpen, Loader2, LogIn, ScanSearch, Trash2, X } from 'lucide-react';
 import { request, send } from '../bridge/bridge';
-import type { AccountStatus, Sim } from '../bridge/types';
+import type { AccountStatus, PtpStatus, Sim } from '../bridge/types';
 import { useI18n, type Lang } from '../i18n';
 import { useSettings } from '../state/settings';
 import { useToast } from '../state/toast';
@@ -91,6 +91,7 @@ export function Settings() {
         </section>
 
         <AccountCard />
+        <PtpCard />
 
         <section className="set__card glass" aria-labelledby="set-lang">
           <div className="set__row">
@@ -266,6 +267,56 @@ function AccountCard() {
         >
           {status?.loggedIn ? t('set.accountRelogin') : t('set.accountLogin')}
         </Button>
+      </div>
+    </section>
+  );
+}
+
+function PtpCard() {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<PtpStatus | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const run = (type: 'ptp.install' | 'ptp.remove') => {
+    setBusy(true); setError('');
+    // Скачивание может идти долго: ограничение по времени снимаем
+    request(type, undefined, { timeoutMs: 0 })
+      .then((r) => { if (alive.current) setStatus(r); })
+      .catch((e) => { if (alive.current) setError(e instanceof Error ? e.message : String(e)); })
+      .finally(() => { if (alive.current) setBusy(false); });
+  };
+  useEffect(() => {
+    request('ptp.status', undefined)
+      .then((r) => { if (alive.current) setStatus(r); })
+      .catch((e) => { if (alive.current) setError(e instanceof Error ? e.message : String(e)); });
+  }, []);
+
+  const source = status?.source ?? 'github.com/StarNumber12046/PMDG-Livery-Extractor';
+  const line = busy ? t('set.ptpBusy')
+    : error ? t('set.ptpError', { error })
+    : !status ? t('set.ptpChecking')
+    : status.installed ? (status.version ? t('set.ptpOn', { version: status.version }) : t('set.ptpOnNoVer'))
+    : t('set.ptpOff');
+
+  return (
+    <section className="set__card glass" aria-labelledby="set-ptp">
+      <div className="set__row">
+        <div>
+          <h2 id="set-ptp" className="set__h">{t('set.ptp')}</h2>
+          <p className="set__hint">{t('set.ptpHint', { source })}</p>
+          <p className={`set__hint ${status?.installed && !error ? 'set__ok' : ''}`} role="status" aria-live="polite">{line}</p>
+          <p className="set__hint">
+            <a href={`https://${source}`} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); send({ type: 'link.open', payload: { url: `https://${source}` } }); }}>
+              <ExternalLink size={12} /> {t('set.ptpRepo')}
+            </a>
+          </p>
+        </div>
+        {status?.installed
+          ? <Button variant="glass" icon={busy ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />} disabled={busy} onClick={() => run('ptp.remove')}>{t('set.ptpRemove')}</Button>
+          : <Button variant="primary" icon={busy ? <Loader2 size={16} className="spin" /> : <Download size={16} />} disabled={busy || !status} onClick={() => run('ptp.install')}>{t('set.ptpInstall')}</Button>}
       </div>
     </section>
   );

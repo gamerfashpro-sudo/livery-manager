@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import { useBackdrop } from '../components/Backdrop';
 import { AddonCard } from '../components/AddonCard';
 import { Select } from '../components/Select';
+import { AircraftPicker } from '../components/AircraftPicker';
 import { Button, CardSkeleton, EmptyState, ErrorState, SearchField, Segmented, SimBadge } from '../components/ui';
 
 const PAGE_SIZE = 24;
@@ -29,7 +30,7 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
-  const [aircraftList, setAircraftList] = useState<{ value: string; label: string }[]>([]);
+  const [aircraftList, setAircraftList] = useState<{ value: string; label: string; count?: number }[]>([]);
   const [spotlight, setSpotlight] = useState<Addon | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -97,10 +98,6 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
     { value: 'all' as const, label: t('filter.any') },
     ...(['livery', 'aircraftMod', 'aircraft', 'utility'] as Category[]).map((c) => ({ value: c, label: t(`category.${c}`) })),
   ], [t]);
-  const aircraftOptions = useMemo(() => [
-    { value: 'all', label: t('filter.anyAircraft') },
-    ...aircraftList,
-  ], [aircraftList, t]);
   const sortOptions = useMemo(
     () => (['popular', 'newest', 'updated', 'downloads', 'rating', 'liked'] as SortKey[]).map((s) => ({ value: s, label: t(`sort.${s}`) })),
     [t],
@@ -145,7 +142,7 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
             ]}
           />
           <Select label={t('filter.category')} value={filters.category} options={categoryOptions} onChange={(v) => set('category', v)} />
-          <Select label={t('filter.aircraft')} value={filters.aircraft} options={aircraftOptions} onChange={(v) => set('aircraft', v)} searchPlaceholder={t('filter.aircraftSearch')} noResults={t('filter.noMatch')} />
+          <AircraftPicker value={filters.aircraft} items={aircraftList} onChange={(v) => set('aircraft', v)} />
           <Select label={t('filter.sort')} value={filters.sort} options={sortOptions} onChange={(v) => set('sort', v)} />
         </div>
         <div className="filterbar__status" aria-live="polite">

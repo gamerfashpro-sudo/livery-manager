@@ -14,6 +14,8 @@ public sealed record InstallRequest(string ArchivePath, string CommunityDir, str
     public string? FileName { get; init; }
     /// <summary>Категория аддона на сайте — подсказка для объяснения, если пакета нет.</summary>
     public bool IsUtility { get; init; }
+    /// <summary>Распаковщик .ptp; null или недоступный — такие файлы сохраняются в Загрузки.</summary>
+    public IPtpExtractor? Ptp { get; init; }
 }
 
 public sealed record InstallResult(IReadOnlyList<string> Folders, IReadOnlyList<string> Warnings, bool Replaced)
@@ -22,7 +24,12 @@ public sealed record InstallResult(IReadOnlyList<string> Folders, IReadOnlyList<
     public string? SavedPath { get; init; }
     /// <summary>Код причины (route.*); для пакетов с «лишними» файлами — route.extras.</summary>
     public string? SavedReason { get; init; }
-    public string? SavedNote => SavedReason == null ? null : Messages.Get(SavedReason, SavedPath ?? "");
+    /// <summary>Подробности причины (например, текст ошибки распаковки .ptp).</summary>
+    public string? SavedDetail { get; init; }
+    public string? SavedNote => SavedReason == null ? null : Messages.Get(SavedReason, SavedDetail ?? SavedPath ?? "");
+    /// <summary>Ливрея PMDG добавлена в пакет-компаньон (pmdg-aircraft-*-liveries); это общий пакет, поэтому в реестр установленного не пишется.</summary>
+    public string? MergedPath { get; init; }
+    public string? MergedNote { get; init; }
 }
 
 public sealed record InstallLimits(int MaxEntries = 300_000, long MaxBytes = 64L << 30);
@@ -62,6 +69,11 @@ public sealed class PackageInstaller
                 // Не архив: программу, PDF или другой файл сохраняем как есть; пустое и веб-страницу считаем ошибкой скачивания
                 var raw = ContentClassifier.SniffRaw(req.ArchivePath);
                 if (req.SaveDir == null || raw is RawKind.Empty or RawKind.Html) throw new UserException("archive.unknown");
+                if (ContentClassifier.IsPtp(req.FileName ?? ""))
+                {
+                    if (TryPtp(req, new List<string> { req.ArchivePath }, ct, out var viaPtp, out var ptpError)) return viaPtp!;
+                    return SaveRaw(req, ptpError == null ? "route.ptp" : "route.ptpFailed", ".ptp", raw, ptpError);
+                }
                 return SaveRaw(req, raw == RawKind.Program ? "route.program" : "route.file", "", raw);
         }
 
@@ -88,6 +100,22 @@ public sealed class PackageInstaller
             {
                 // Архив в архиве: внутри лежат zip с пакетами
                 if (depth == 0 && TryNested(req, entries, ct) is { } nested) return nested;
+                // Ливреи PMDG: без manifest.json, но с SimObjects\Airplanes\PMDG… — добавляем в пакет-компаньон
+                if (PmdgLiveries.LooksLikePmdgLivery(names))
+                {
+                    try { return MergePmdg(req, entries, ct); }
+                    catch (UserException e) when (req.SaveDir != null && e.Code is "pmdg.noTarget" or "pmdg.ambiguous" or "pmdg.layoutBroken" or "pmdg.p3d")
+                    {
+                        return SaveExtracted(req, entries, e.Code, ct, e.Args.FirstOrDefault()?.ToString());
+                    }
+                }
+                // .ptp в архиве: распаковываем внешним компонентом, если он включён
+                if (req.SaveDir != null && names.Any(ContentClassifier.IsPtp) && req.Ptp is { IsAvailable: true })
+                {
+                    var viaPtp = InstallPtpFromArchive(req, entries, ct, out var ptpError);
+                    if (viaPtp != null) return viaPtp;
+                    return SaveExtracted(req, entries, "route.ptpFailed", ct, ptpError);
+                }
                 if (req.SaveDir == null) throw new UserException(PackageLayout.LooksLikePtp(names) ? "pkg.ptp" : "pkg.none");
                 return SaveExtracted(req, entries, ContentClassifier.ReasonFor(names, rejected, req.IsUtility), ct);
             }
@@ -231,6 +259,78 @@ public sealed class PackageInstaller
         progress?.Report(1.0);
     }
 
+    // ───────── ливреи PMDG
+
+    private InstallResult MergePmdg(InstallRequest req, List<Item> entries, CancellationToken ct)
+    {
+        var parent = Directory.GetParent(Path.GetFullPath(req.CommunityDir))?.FullName ?? req.CommunityDir;
+        var tmp = Path.Combine(parent, StagingDirName, "pmdg-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var files = entries.Where(i => !i.IsDirectory).ToList();
+            Directory.CreateDirectory(tmp);
+            Extract(files.Select(f => (f, new Dest(new PackageRoot("", false), "tree"))).ToList(), tmp, files.Sum(f => f.Entry.Length), req.Progress, ct);
+            return MergeTree(Path.Combine(tmp, "tree"), req, ct);
+        }
+        finally { TryDelete(tmp); TryDeleteIfEmpty(Path.Combine(parent, StagingDirName)); }
+    }
+
+    private InstallResult MergeTree(string tree, InstallRequest req, CancellationToken ct)
+    {
+        var r = PmdgLiveries.InstallTree(tree, req.CommunityDir, _freeSpace, ct);
+        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false)
+        {
+            MergedPath = r.FirstPackagePath,
+            MergedNote = Messages.Get("pmdg.merged", string.Join(", ", r.Packages), r.Files),
+        };
+    }
+
+    /// <summary>.ptp внутри архива: распаковываем архив во временную папку, затем каждый .ptp — внешним компонентом.</summary>
+    private InstallResult? InstallPtpFromArchive(InstallRequest req, List<Item> entries, CancellationToken ct, out string? error)
+    {
+        var parent = Directory.GetParent(Path.GetFullPath(req.CommunityDir))?.FullName ?? req.CommunityDir;
+        var tmp = Path.Combine(parent, StagingDirName, "ptp-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var files = entries.Where(i => !i.IsDirectory).ToList();
+            Directory.CreateDirectory(tmp);
+            Extract(files.Select(f => (f, new Dest(new PackageRoot("", false), "src"))).ToList(), tmp, files.Sum(f => f.Entry.Length), null, ct);
+            var ptps = Directory.GetFiles(Path.Combine(tmp, "src"), "*.ptp", SearchOption.AllDirectories).ToList();
+            return TryPtp(req, ptps, ct, out var result, out error) ? result : null;
+        }
+        finally { TryDelete(tmp); TryDeleteIfEmpty(Path.Combine(parent, StagingDirName)); }
+    }
+
+    /// <summary>Распаковывает .ptp и ставит результат в пакет-компаньон. false — не получилось, причина в error (файлы остаются как есть).</summary>
+    private bool TryPtp(InstallRequest req, List<string> ptps, CancellationToken ct, out InstallResult? result, out string? error)
+    {
+        result = null; error = null;
+        if (req.Ptp is not { IsAvailable: true }) return false;
+        var parent = Directory.GetParent(Path.GetFullPath(req.CommunityDir))?.FullName ?? req.CommunityDir;
+        var tmp = Path.Combine(parent, StagingDirName, "ptpout-" + Guid.NewGuid().ToString("N"));
+        var merged = new List<InstallResult>();
+        try
+        {
+            Directory.CreateDirectory(tmp);
+            for (var i = 0; i < ptps.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var tree = Path.Combine(tmp, i.ToString());
+                req.Ptp.Extract(ptps[i], tree, ct);
+                merged.Add(MergeTree(tree, req, ct));
+            }
+            if (merged.Count == 0) { error = Messages.Get("ptp.empty"); return false; }
+            result = new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false)
+            {
+                MergedPath = merged[0].MergedPath,
+                MergedNote = merged.Count == 1 ? merged[0].MergedNote : string.Join(" ", merged.Select(m => m.MergedNote)),
+            };
+            return true;
+        }
+        catch (UserException e) { error = e.Message; return false; }
+        finally { TryDelete(tmp); TryDeleteIfEmpty(Path.Combine(parent, StagingDirName)); }
+    }
+
     // ───────── то, что в Community не кладётся: сохраняем в Загрузки
 
     /// <summary>Внутри архива лежат zip-архивы с пакетами: ставим пакеты из них. Глубина — один уровень.</summary>
@@ -277,7 +377,7 @@ public sealed class PackageInstaller
         catch (UserException e) { return done with { Warnings = done.Warnings.Append(e.Message).ToList() }; } // пакеты уже установлены, это не повод считать установку неудачной
     }
 
-    private InstallResult SaveExtracted(InstallRequest req, List<Item> items, string reason, CancellationToken ct)
+    private InstallResult SaveExtracted(InstallRequest req, List<Item> items, string reason, CancellationToken ct, string? detail = null)
     {
         var files = items.Where(i => !i.IsDirectory).ToList();
         var total = files.Sum(i => i.Entry.Length);
@@ -292,10 +392,10 @@ public sealed class PackageInstaller
             Extract(files.Select(f => (f, dest)).ToList(), saveDir, total, req.Progress, ct);
         }
         catch { TryDelete(Path.Combine(saveDir, leaf)); throw; }
-        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false) { SavedPath = Path.Combine(saveDir, leaf), SavedReason = reason };
+        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false) { SavedPath = Path.Combine(saveDir, leaf), SavedReason = reason, SavedDetail = detail };
     }
 
-    private InstallResult SaveRaw(InstallRequest req, string reason, string defaultExt, RawKind kind)
+    private InstallResult SaveRaw(InstallRequest req, string reason, string defaultExt, RawKind kind, string? detail = null)
     {
         var saveDir = Path.GetFullPath(req.SaveDir!);
         try { Directory.CreateDirectory(saveDir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UserException("save.io", e.Message); }
@@ -313,7 +413,7 @@ public sealed class PackageInstaller
             throw new UserException("save.io", e.Message);
         }
         req.Progress?.Report(1.0);
-        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false) { SavedPath = dir, SavedReason = reason };
+        return new InstallResult(Array.Empty<string>(), Array.Empty<string>(), false) { SavedPath = dir, SavedReason = reason, SavedDetail = detail };
     }
 
     /// <summary>Создаёт новую папку «имя», «имя (2)»… — чужие файлы пользователя никогда не перезаписываем.</summary>

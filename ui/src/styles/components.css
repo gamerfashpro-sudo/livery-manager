@@ -165,3 +165,56 @@
 }
 .img__fail { display: grid; place-items: center; width: 100%; height: 100%; color: var(--ink-3); }
 @media (prefers-reduced-motion: reduce) { .img--loading::before { animation: none; } .img > img { transition: none; } }
+
+/* ───────── Выбор самолёта ───────── */
+.apick { position: relative; }
+.apick__wrap { display: flex; }
+.apick__wrap--set .apick__btn { border-color: rgba(240, 169, 64, 0.55); border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.apick__value { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.apick__clear {
+  display: grid; place-items: center; width: 36px; height: 40px; color: var(--ink-2); cursor: pointer;
+  background: var(--glass); border: 1px solid rgba(240, 169, 64, 0.55); border-left: 0;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+.apick__clear:hover { background: var(--glass-hover); color: var(--ink); }
+.apick__pop {
+  position: absolute; top: calc(100% + 6px); z-index: 30; width: min(780px, calc(100vw - 32px));
+  display: flex; flex-direction: column; max-height: 560px;
+  /* Непрозрачный фон: под панелью карточки, сквозь стекло текст путался бы. Размытие внутри .filterbar всё равно не работает (вложенный backdrop-filter) */
+  background: #0c1626;
+  border: 1px solid var(--glass-edge-hi); border-radius: var(--r-card); box-shadow: var(--shadow-pop);
+  animation: pop-in var(--dur-fast) var(--ease-out);
+}
+.apick__searchrow { display: flex; align-items: center; gap: var(--s2); padding: 10px 14px; border-bottom: 1px solid var(--glass-edge); color: var(--ink-3); }
+.apick__search {
+  flex: 1; min-width: 0; height: 34px; padding: 0 4px; background: none; border: 0; outline: 0; color: var(--ink); font-size: var(--t-md);
+}
+.apick__search::placeholder { color: var(--ink-3); }
+.apick__searchrow:focus-within { box-shadow: inset 0 -2px 0 var(--sodium); }
+.apick__count { font-size: var(--t-xs); white-space: nowrap; }
+.apick__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s3) var(--s4) var(--s2); }
+.apick__quick { display: grid; gap: var(--s2); padding-bottom: var(--s3); margin-bottom: var(--s3); border-bottom: 1px solid var(--glass-edge); }
+.apick__quickrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.apick__qlabel { min-width: 112px; color: var(--ink-3); font-size: var(--t-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+.apick__chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--glass-edge); border-radius: var(--r-pill); font-size: var(--t-xs);
+}
+.apick__chip small { color: var(--ink-3); }
+.apick__chip:hover { background: rgba(255, 255, 255, 0.12); }
+.apick__chip.is-on { color: var(--sodium); border-color: rgba(240, 169, 64, 0.55); }
+.apick__groups { columns: 3 210px; column-gap: var(--s4); }
+.apick__group { break-inside: avoid-column; margin-bottom: var(--s3); }
+.apick__gh {
+  display: flex; justify-content: space-between; margin: 0 0 2px; padding: 4px 10px; font: 600 var(--t-xs) var(--font-text);
+  color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em;
+}
+.apick__opt { display: flex; align-items: center; gap: var(--s2); padding: 7px 10px; border-radius: 8px; font-size: var(--t-sm); cursor: pointer; }
+.apick__opt.is-active { background: rgba(255, 255, 255, 0.09); }
+.apick__opt[aria-selected='true'] { color: var(--sodium); font-weight: 600; }
+.apick__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.apick__opt small { color: var(--ink-3); font-size: var(--t-xs); }
+.apick__empty { margin: var(--s4) 0; text-align: center; color: var(--ink-3); font-size: var(--t-sm); }
+.apick__foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-top: 1px solid var(--glass-edge); }
+.apick__foot .link-btn:disabled { opacity: 0.4; cursor: default; }
+.apick__hint { color: var(--ink-3); font-size: var(--t-xs); }

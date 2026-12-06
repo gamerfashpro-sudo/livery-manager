@@ -1,5 +1,6 @@
 // Какой запрос интерфейса какому сервису отдаётся.
 using LiveryCatalog.Core.Contract;
+using LiveryCatalog.Core.Installer;
 using LiveryCatalog.Core.Services;
 
 namespace LiveryCatalog.Core.Bridge;
@@ -107,6 +108,13 @@ public static class BridgeWiring
         r.Request("downloads.states", () => Task.FromResult(downloads.States()));
         r.Command<StartArg>("download.start", a => downloads.Start(a.Id, a.Card, a.FileIds, a.Sim));
         r.Command<IdArg>("download.cancel", a => downloads.Cancel(a.Id));
+    }
+
+    public static void RegisterPtp(BridgeRouter r, IPtpTool tool)
+    {
+        r.Request("ptp.status", () => Task.FromResult(tool.Status()));
+        r.Request("ptp.install", () => tool.InstallAsync(CancellationToken.None));
+        r.Request("ptp.remove", () => Task.FromResult(tool.Remove()));
     }
 
     public static void RegisterAccount(BridgeRouter r, AccountService account)

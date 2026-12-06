@@ -62,6 +62,16 @@ public static class BridgeTests
         public void Dispose() { try { Directory.Delete(Root, true); } catch { } }
     }
 
+    private sealed class FakePtpTool : IPtpTool
+    {
+        public bool Installed; public bool Fail;
+        public bool IsAvailable => Installed;
+        public void Extract(string ptpPath, string outDir, CancellationToken ct) { }
+        public PtpStatus Status() => new(Installed, Installed ? "v1.2" : null, "github.com/x/y");
+        public Task<PtpStatus> InstallAsync(CancellationToken ct) { if (Fail) throw new UserException("ptp.download", "HTTP 404"); Installed = true; return Task.FromResult(Status()); }
+        public PtpStatus Remove() { Installed = false; return Status(); }
+    }
+
     private sealed class FakeLocator(Rig rig)
     {
         public SimLocator Make() => new(
@@ -76,6 +86,22 @@ public static class BridgeTests
     {
         // Тесты асинхронные, а гарнесс синхронный, поэтому ждём внутри
         void A(string name, Func<Task> body) => Test(name, () => body().GetAwaiter().GetResult());
+
+        A("мост: компонент .ptp — статус, установка, удаление, ошибка скачивания", async () =>
+        {
+            using var r = new Rig();
+            var tool = new FakePtpTool();
+            BridgeWiring.RegisterPtp(r.Router, tool);
+            var st = await r.Ask("ptp.status"); Ok(st);
+            Eq(false, st.GetProperty("payload").GetProperty("installed").GetBoolean());
+            Eq("github.com/x/y", st.GetProperty("payload").GetProperty("source").GetString());
+            var on = await r.Ask("ptp.install"); Ok(on);
+            Eq(true, on.GetProperty("payload").GetProperty("installed").GetBoolean()); Eq("v1.2", on.GetProperty("payload").GetProperty("version").GetString());
+            var off = await r.Ask("ptp.remove"); Ok(off);
+            Eq(false, off.GetProperty("payload").GetProperty("installed").GetBoolean());
+            tool.Fail = true;
+            Eq("Не удалось скачать компонент для .ptp: HTTP 404", Err(await r.Ask("ptp.install")));
+        });
 
         A("мост: settings.get — форма ответа как в контракте", async () =>
         {

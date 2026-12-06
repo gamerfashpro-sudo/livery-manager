@@ -81,7 +81,7 @@ public static class DownloadTests
         public List<(string id, string kind, double? pct, string? msg)> Events = new();
 
         public string Saved => Path.Combine(Root, "Downloads", "Livery Catalog");
-        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null)
+        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null)
         {
             Directory.CreateDirectory(Community24); Directory.CreateDirectory(Community20);
             Settings = new SettingsService(new JsonStore<StoredSettings>(Path.Combine(Root, "app", "settings.json")), new SimLocator(_ => null, _ => false, _ => null), new NoUi(), systemDownloads: () => Path.Combine(Root, "Downloads"));
@@ -89,7 +89,7 @@ public static class DownloadTests
             Registry = new InstallRegistry(Path.Combine(Root, "app", "installed.json"));
             Mgr = new DownloadManager(Source, new PackageInstaller(), Registry, Settings,
                 (id, st, _) => { lock (Events) { Events.Add((id, st.Kind, st.Percent, st.Message)); All.Add((id, st)); } },
-                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser);
+                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser, ptp: ptp);
         }
 
         public static byte[] Zip(params (string name, string content)[] files)
@@ -419,6 +419,19 @@ public static class DownloadTests
             r.Mgr.Start("9", Card("9"), new[] { 0, 1 }, Sim.MSFS2024); Wait(r);
             var st = r.Last("9"); Eq("installed", st.Kind); True(st.Path != null, "путь");
             True(Directory.Exists(Path.Combine(r.Community24, "pk")));
+        });
+
+        Test("Download: ливрея PMDG в zip — «Установлено» с путём к пакету-компаньону, реестр не трогается", () =>
+        {
+            using var r = new Rig();
+            var rel = "SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/x/";
+            var comp = Path.Combine(r.Community24, "pmdg-aircraft-77w-liveries", "SimObjects", "Airplanes", "PMDG 777-300ER"); Directory.CreateDirectory(comp);
+            r.Source.Content = (_, _) => Rig.Zip((rel + "texture.cfg", "c"), (rel + "a.png", "p"));
+            r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("9");
+            Eq("installed", st.Kind); Eq(Path.Combine(r.Community24, "pmdg-aircraft-77w-liveries"), st.Path); True(st.Message!.Contains("pmdg-aircraft-77w-liveries"), st.Message);
+            True(r.Registry.FindByAddon(Sim.MSFS2024, "9") == null, "общий пакет в реестр не пишем, иначе «удалить» снесло бы все ливреи");
+            True(File.Exists(Path.Combine(r.Community24, "pmdg-aircraft-77w-liveries", "layout.json")));
         });
 
         Test("Download: сайт просит проверку — открывается окно, файл оттуда ставится как обычный", () =>
