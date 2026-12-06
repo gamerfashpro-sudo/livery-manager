@@ -157,7 +157,8 @@ function queryCatalog(q: CatalogQuery): CatalogPage {
       (!s || a.title.toLowerCase().includes(s) || a.author.toLowerCase().includes(s)) &&
       (q.sim === 'all' || a.sims.includes(q.sim)) &&
       (q.category === 'all' || a.category === q.category) &&
-      (q.aircraft === 'all' || aircraftSlug(a.aircraft) === q.aircraft),
+      (q.aircraft === 'all' || aircraftSlug(a.aircraft) === q.aircraft) &&
+      (!q.freeOnly || !a.isPremium),
   );
   const by: Record<CatalogQuery['sort'], (a: AddonCard, b: AddonCard) => number> = {
     popular: (a, b) => b.downloads - a.downloads,

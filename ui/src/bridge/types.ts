@@ -135,6 +135,7 @@ export interface CatalogQuery {
   category: Category | 'all';
   aircraft: string | 'all';   // значение из facets.aircraft (slug самолёта на сайте)
   sort: SortKey;
+  freeOnly?: boolean;   // скрыть платные (Premium) аддоны
   page: number;      // с 0
   pageSize: number;
 }

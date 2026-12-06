@@ -13,7 +13,7 @@ import { Button, CardSkeleton, EmptyState, ErrorState, SearchField, Segmented, S
 const PAGE_SIZE = 24;
 
 type Filters = Omit<CatalogQuery, 'page' | 'pageSize'>;
-const DEFAULTS: Filters = { search: '', sim: 'all', category: 'all', aircraft: 'all', sort: 'popular' };
+const DEFAULTS: Filters = { search: '', sim: 'all', category: 'all', aircraft: 'all', sort: 'popular', freeOnly: false };
 
 type Status = 'loading' | 'ready' | 'error';
 
@@ -91,7 +91,7 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
 
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }));
   const isFiltered =
-    filters.search !== '' || filters.sim !== 'all' || filters.category !== 'all' || filters.aircraft !== 'all';
+    filters.search !== '' || filters.sim !== 'all' || filters.category !== 'all' || filters.aircraft !== 'all' || !!filters.freeOnly;
   const reset = () => { setSearchInput(''); setFilters((f) => ({ ...DEFAULTS, sort: f.sort })); };
 
   const categoryOptions = useMemo(() => [
@@ -143,6 +143,12 @@ export function Catalog({ onOpen }: { onOpen: (a: Addon) => void }) {
           />
           <Select label={t('filter.category')} value={filters.category} options={categoryOptions} onChange={(v) => set('category', v)} />
           <AircraftPicker value={filters.aircraft} items={aircraftList} onChange={(v) => set('aircraft', v)} />
+          <button
+            className={`toggle ${filters.freeOnly ? 'toggle--on' : ''}`} role="switch" aria-checked={!!filters.freeOnly}
+            title={t('filter.freeHint')} onClick={() => set('freeOnly', !filters.freeOnly)}
+          >
+            <span className="toggle__dot" aria-hidden />{t('filter.free')}
+          </button>
           <Select label={t('filter.sort')} value={filters.sort} options={sortOptions} onChange={(v) => set('sort', v)} />
         </div>
         <div className="filterbar__status" aria-live="polite">

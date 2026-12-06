@@ -5,6 +5,8 @@ InstallerTests.Register();
 RoutingTests.Register();
 PmdgTests.Register();
 CommunityTests.Register();
+RetryTests.Register();
+ResumeTests.Register();
 BridgeTests.Register();
 CatalogTests.Register();
 DownloadTests.Register();

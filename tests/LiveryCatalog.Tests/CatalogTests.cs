@@ -59,6 +59,19 @@ public static class CatalogTests
             True(!res.HasMore, "24..30 — последняя страница");
         });
 
+        Test("Catalog: «только бесплатные» добавляет free=1, по умолчанию параметра нет; из JSON моста freeOnly разбирается", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            var svc = new CatalogService(c);
+            svc.QueryAsync(Q(size: 5)).GetAwaiter().GetResult();
+            svc.QueryAsync(Q(size: 5) with { FreeOnly = true }).GetAwaiter().GetResult();
+            True(!c.Urls[0].Contains("free="), c.Urls[0]);
+            True(c.Urls[1].Contains("&free=1"), c.Urls[1]);
+            var on = System.Text.Json.JsonSerializer.Deserialize<CatalogQuery>("{\"search\":\"\",\"sim\":\"all\",\"category\":\"all\",\"aircraft\":\"all\",\"sort\":\"popular\",\"page\":0,\"pageSize\":24,\"freeOnly\":true}", LiveryCatalog.Core.Contract.Json.Options)!;
+            var off = System.Text.Json.JsonSerializer.Deserialize<CatalogQuery>("{\"search\":\"\",\"sim\":\"all\",\"category\":\"all\",\"aircraft\":\"all\",\"sort\":\"popular\",\"page\":0,\"pageSize\":24}", LiveryCatalog.Core.Contract.Json.Options)!;
+            True(on.FreeOnly && !off.FreeOnly, "старый интерфейс без поля работает как раньше");
+        });
+
         Test("Catalog: фильтры попадают в адрес и экранируются", () =>
         {
             var c = new FakeClient { Reply = u => ServerPage(u) };

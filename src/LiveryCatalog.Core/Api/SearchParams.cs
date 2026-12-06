@@ -13,7 +13,8 @@ public sealed record SearchParamNames(
     string Aircraft = "product",
     string Sort = "sort",
     string Page = "page",
-    string PerPage = "per_page");
+    string PerPage = "per_page",
+    string Free = "free");
 
 public static class SearchParams
 {
@@ -62,6 +63,7 @@ public static class SearchParams
         if (CategorySlug(q.Category) is { } cat) parts.Add((names.Category, cat));
         if (SimValue(q.Sim) is { } sim) parts.Add((names.Sim, sim));
         if (!string.IsNullOrEmpty(q.Aircraft) && q.Aircraft != "all") parts.Add((names.Aircraft, q.Aircraft));
+        if (q.FreeOnly) parts.Add((names.Free, "1")); // из кода сайта; живым запросом не проверено
         return "/backend/search/fetch-addons?" + string.Join("&", parts.Select(p => $"{p.k}={Uri.EscapeDataString(p.v)}"));
     }
 }

@@ -371,7 +371,7 @@ public static class DownloadTests
             });
             try
             {
-                var f = new HttpFileFetcher(new HttpClient());
+                var f = new HttpFileFetcher(new HttpClient(), retryDelays: new[] { TimeSpan.Zero });
                 var dest = Path.Combine(Path.GetTempPath(), "lc-" + Guid.NewGuid().ToString("N"));
                 try
                 {

@@ -26,6 +26,8 @@ export const en: Dict = {
   'filter.recent': 'Recent',
   'filter.popular': 'Popular',
   'filter.otherAircraft': 'Other',
+  'filter.free': 'Free',
+  'filter.freeHint': 'Hide paid add-ons: they can\'t be downloaded without a flightsim.to Premium account',
   'filter.noMatch': 'No matches',
   'inst.sizeCalc': 'calculating…',
 

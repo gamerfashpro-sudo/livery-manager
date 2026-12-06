@@ -76,7 +76,8 @@ public sealed record CommentsPage(Comment[] Items, int Page, int TotalPages, int
 
 public sealed record AddonFile(int Id, string Title, string FileName, long SizeBytes, string Version);
 
-public sealed record CatalogQuery(string Search, string Sim, string Category, string Aircraft, SortKey Sort, int Page, int PageSize);
+/// <summary>FreeOnly — скрыть платные (Premium) аддоны: параметр сайта free=1.</summary>
+public sealed record CatalogQuery(string Search, string Sim, string Category, string Aircraft, SortKey Sort, int Page, int PageSize, bool FreeOnly = false);
 public sealed record TrendingQuery(int Days, string Category, int Page, int PageSize);
 public sealed record CatalogPage(AddonCard[] Items, int Total, bool HasMore);
 /// <summary>Count — сколько у сайта аддонов для этого самолёта; 0, если сайт не сообщил.</summary>

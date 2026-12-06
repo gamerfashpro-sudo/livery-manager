@@ -25,6 +25,8 @@ export const ru = {
   'filter.recent': 'Недавние',
   'filter.popular': 'Популярные',
   'filter.otherAircraft': 'Другие',
+  'filter.free': 'Бесплатные',
+  'filter.freeHint': 'Скрыть платные аддоны: их нельзя скачать без Premium-аккаунта flightsim.to',
   'filter.noMatch': 'Ничего не найдено',
   'inst.sizeCalc': 'считаем…',
 

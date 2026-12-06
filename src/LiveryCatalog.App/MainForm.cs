@@ -113,10 +113,11 @@ public sealed class MainForm : Form
         _http.DefaultRequestHeaders.Referrer = new Uri("https://flightsim.to/");
 
         DownloadManager? downloads = null;
-        var catalog = new CatalogService(_transport, log: Log, onCards: cards => downloads?.NoteCards(cards));
+        var api = new RetryingClient(_transport, log: Log); // временные сбои сайта (обрыв, 429, 5xx) повторяются сами
+        var catalog = new CatalogService(api, log: Log, onCards: cards => downloads?.NoteCards(cards));
         var ptp = new PtpTool(Path.Combine(AppPaths.Root, "tools"));
         downloads = new DownloadManager(
-            new FlightsimDownloadSource(_transport, new HttpFileFetcher(_http)), new PackageInstaller(), registry, settings,
+            new FlightsimDownloadSource(api, new HttpFileFetcher(_http, log: Log)), new PackageInstaller(), registry, settings,
             BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!), ptp: ptp);
         _ptp = ptp;
         _downloads = downloads;
