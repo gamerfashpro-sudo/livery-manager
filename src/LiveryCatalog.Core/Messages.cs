@@ -50,6 +50,8 @@ public static class Messages
         ["save.io"] = ("Не удалось сохранить файлы в Загрузки: {0}", "Couldn't save the files to Downloads: {0}"),
         ["route.program"] = ("В архиве программа или установщик (.exe, .msi), а не пакет для Community. Сохранено в Загрузки: запустите установщик сами.",
                              "The download is a program or installer (.exe, .msi), not a Community package. Saved to Downloads: run the installer yourself."),
+        ["route.installer"] = ("В аддоне есть установщик (.bat или .exe), поэтому он оставлен целиком в Загрузках, в Community ничего не раскладывалось. Запустите установщик по инструкции автора.",
+                               "This add-on includes an installer (.bat or .exe), so it was kept whole in Downloads and nothing was placed in Community. Run the installer following the author's instructions."),
         ["route.ptp"] = ("Это ливрея для OC3 (файлы .ptp), в Community она не ставится. Сохранено в Загрузки: импортируйте файл через OC3 или включите в Настройках компонент для .ptp, и такие ливреи будут ставиться сами.",
                          "This is an OC3 livery (.ptp files); it isn't installed into Community. Saved to Downloads: import it with OC3 or turn on the .ptp component in Settings so such liveries install themselves."),
         ["route.looseSim"] = ("В архиве файлы для симулятора без manifest.json (SimObjects, текстуры и т.п.), автоматически класть их некуда. Сохранено в Загрузки: разместите по инструкции автора.",

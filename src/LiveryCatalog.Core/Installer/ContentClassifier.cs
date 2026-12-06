@@ -29,6 +29,9 @@ public static class ContentClassifier
         "simobjects", "html_ui", "contentinfo", "scenery", "modelbehaviordefs", "liveries", "texture", "airplanes", "legacy",
     };
 
+    /// <summary>Папка с таким именем — часть структуры симулятора, а не обёртка архива.</summary>
+    public static bool IsSimDirName(string name) => SimDirName.Contains(name) || name.Equals("community", StringComparison.OrdinalIgnoreCase) || name.StartsWith("pmdg-aircraft-", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsProgram(string path) => ProgramExt.Contains(Path.GetExtension(path));
     public static bool IsPtp(string path) => path.EndsWith(".ptp", StringComparison.OrdinalIgnoreCase);
     public static bool IsZipName(string path) => path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);

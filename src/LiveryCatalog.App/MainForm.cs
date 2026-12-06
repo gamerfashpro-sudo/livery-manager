@@ -118,7 +118,8 @@ public sealed class MainForm : Form
         var ptp = new PtpTool(Path.Combine(AppPaths.Root, "tools"));
         downloads = new DownloadManager(
             new FlightsimDownloadSource(api, new HttpFileFetcher(_http, log: Log)), new PackageInstaller(), registry, settings,
-            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!), ptp: ptp);
+            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!), ptp: ptp,
+            description: async (card, ct) => (await catalog.DetailsAsync(card.Id, card.Slug, ct)).DescriptionHtml);
         _ptp = ptp;
         _downloads = downloads;
         var account = new AccountService(_transport, new LoginUi(this, _ui, _env!), Log);

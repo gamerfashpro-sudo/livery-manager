@@ -161,6 +161,8 @@ export type OutMessage =
   // Интерфейс всегда подставляет оба поля, C# им доверяет, но проверяет, что путь для sim задан.
   | { type: 'download.start'; payload: { id: string; card: AddonCard; fileIds: number[]; sim: Sim } }
   | { type: 'download.cancel'; payload: { id: string } }
+  // Карточку открыли и читают: C# заранее грузит страницу аддона в окне сайта, чтобы проверка шла в фоне
+  | { type: 'download.warm'; payload: { id: string } }
   // Открыть ссылку во внешнем браузере (WebView2 не должен уходить со страницы приложения)
   | { type: 'link.open'; payload: { url: string } }
   // Открыть в Проводнике папку из Загрузок приложения или Community (остальные пути C# отклоняет)

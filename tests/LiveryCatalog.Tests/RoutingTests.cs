@@ -88,14 +88,57 @@ public static class RoutingTests
             True(ContentClassifier.LooksLikeMsfsManifest("{ content_type: oops"), "сломанный JSON, но с ключом MSFS");
         });
 
-        Test("Маршрут: пакет вместе с установщиком — пакет в Community, программа в Загрузки", () =>
+        Test("Маршрут: пакеты рядом с установщиком (.bat) — весь аддон целиком в Загрузки, в Community ничего", () =>
         {
             using var b = new Box();
-            var r = new PackageInstaller().Install(b.Req(b.Zip(("pkg/manifest.json", Manifest), ("pkg/layout.json", "{}"), ("Tool/tool.exe", "MZ"), ("Tool/readme.txt", "r"))));
+            var r = new PackageInstaller().Install(b.Req(b.Zip(("pkg-a/manifest.json", Manifest), ("pkg-a/layout.json", "{}"), ("pkg-b/manifest.json", Manifest), ("install.bat", "@echo off"), ("readme.txt", "r"))));
+            Eq(0, r.Folders.Count); Eq("route.installer", r.SavedReason);
+            True(File.Exists(Path.Combine(r.SavedPath!, "install.bat")), "bat в папке аддона");
+            True(File.Exists(Path.Combine(r.SavedPath!, "pkg-a", "manifest.json")) && File.Exists(Path.Combine(r.SavedPath!, "pkg-b", "manifest.json")), "пакеты рядом с ним, ничего не потеряно");
+            Eq(0, b.CommunityEntries().Length);
+        });
+
+        Test("Маршрут: установщик внутри самого пакета не отменяет установку (это часть пакета)", () =>
+        {
+            using var b = new Box();
+            var r = new PackageInstaller().Install(b.Req(b.Zip(("pkg/manifest.json", Manifest), ("pkg/layout.json", "{}"), ("pkg/tools/helper.exe", "MZ"))));
+            Seq(new[] { "pkg" }, r.Folders); Eq<string?>(null, r.SavedPath);
+        });
+
+        Test("Маршрут: в описании сайта «скопируйте в Community» — пакеты в Community, установщик в Загрузки (как раньше)", () =>
+        {
+            using var b = new Box();
+            var r = new PackageInstaller().Install(b.Req(b.Zip(("pkg/manifest.json", Manifest), ("pkg/layout.json", "{}"), ("Tool/tool.exe", "MZ"), ("Tool/readme.txt", "r"))) with { Advice = SiteAdvice.CopyToCommunity });
             Seq(new[] { "pkg" }, r.Folders); Eq("route.extras", r.SavedReason);
-            True(File.Exists(Path.Combine(r.SavedPath!, "Tool", "tool.exe")), "exe в Загрузках");
+            True(File.Exists(Path.Combine(r.SavedPath!, "tool.exe")) || File.Exists(Path.Combine(r.SavedPath!, "Tool", "tool.exe")), "exe в Загрузках");
             True(!File.Exists(Path.Combine(r.SavedPath!, "pkg", "manifest.json")), "пакет в Загрузки не дублируется");
             Seq(new[] { "pkg" }, b.CommunityEntries());
+        });
+
+        Test("Маршрут: лишняя обёртка архива не создаёт вложенную папку, а папки симулятора не срезаются", () =>
+        {
+            using var b = new Box();
+            var r = new PackageInstaller().Install(b.Req(b.Zip(("My Addon v2/install.bat", "x"), ("My Addon v2/files/a.dds", "1"))));
+            True(File.Exists(Path.Combine(r.SavedPath!, "install.bat")) && File.Exists(Path.Combine(r.SavedPath!, "files", "a.dds")), "файлы сразу в папке аддона");
+            using var b2 = new Box();
+            var r2 = new PackageInstaller().Install(b2.Req(b2.Zip(("SimObjects/Airplanes/X/aircraft.cfg", "1"), ("SimObjects/Airplanes/X/b.cfg", "1"))));
+            True(File.Exists(Path.Combine(r2.SavedPath!, "SimObjects", "Airplanes", "X", "aircraft.cfg")), "SimObjects сохранён");
+        });
+
+        Test("Подсказки сайта: установщик, копирование в Community, смешанные и пустые описания", () =>
+        {
+            SiteAdvice A(string html) => InstallHints.Analyze(html);
+            Eq(SiteAdvice.CopyToCommunity, A("<p>Extract the zip and copy the folder into your Community folder.</p>"));
+            Eq(SiteAdvice.CopyToCommunity, A("<li>Скопируйте папку в Community</li>"));
+            Eq(SiteAdvice.CopyToCommunity, A("Drag the livery folder to the Community folder, then start the sim."));
+            Eq(SiteAdvice.RunInstaller, A("Run the installer (install.bat) and follow the steps."));
+            Eq(SiteAdvice.RunInstaller, A("<p>Double-click <b>Setup.exe</b> to install</p>"));
+            Eq(SiteAdvice.RunInstaller, A("Запустите установщик от имени администратора"));
+            Eq(SiteAdvice.RunInstaller, A("Run install.bat, it copies files to Community automatically"));
+            Eq(SiteAdvice.None, A("Fully compatible with MSFS 2020 and 2024. 4K textures, custom sounds."));
+            Eq(SiteAdvice.None, A(""));
+            Eq(SiteAdvice.None, A(null));
+            Eq("Run the installer. Then enjoy it.", InstallHints.ToPlainText("<p>Run the <b>installer</b>.</p><p>Then enjoy&nbsp;it.</p>"));
         });
 
         Test("Маршрут: пакет и просто readme — ничего лишнего в Загрузки не идёт", () =>

@@ -536,6 +536,7 @@ export function mockSend(msg: OutMessage): void {
     startDownload(msg.payload.id);
     return;
   }
+  if (msg.type === 'download.warm') { (window as unknown as { __mockWarm?: string[] }).__mockWarm = [...((window as unknown as { __mockWarm?: string[] }).__mockWarm ?? []), msg.payload.id]; return; }
   if (msg.type === 'download.cancel') {
     window.clearInterval(dlTimers.get(msg.payload.id));
     dlRun.set(msg.payload.id, (dlRun.get(msg.payload.id) ?? 0) + 1);

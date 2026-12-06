@@ -108,6 +108,7 @@ public static class BridgeWiring
         r.Request("downloads.states", () => Task.FromResult(downloads.States()));
         r.Command<StartArg>("download.start", a => downloads.Start(a.Id, a.Card, a.FileIds, a.Sim));
         r.Command<IdArg>("download.cancel", a => downloads.Cancel(a.Id));
+        r.Command<IdArg>("download.warm", a => downloads.Prewarm(a.Id));
     }
 
     public static void RegisterPtp(BridgeRouter r, IPtpTool tool)

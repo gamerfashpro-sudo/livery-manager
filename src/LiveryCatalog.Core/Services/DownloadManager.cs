@@ -26,7 +26,10 @@ public sealed class DownloadManager
     private readonly SemaphoreSlim _slots;
     private readonly IBrowserDownloader? _browser;
     private readonly IPtpExtractor? _ptp;
+    private readonly Func<AddonCard, CancellationToken, Task<string?>>? _description; // описание аддона с сайта: из него читаем инструкцию автора
     private readonly SemaphoreSlim _browserGate = new(1); // окно сайта одно: проверки идут по очереди
+    private DateTime _siteWantsCheckAt = DateTime.MinValue; // когда сайт в последний раз потребовал проверку
+    private static readonly TimeSpan CheckMemory = TimeSpan.FromMinutes(10);
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Job> _jobs = new();           // активные и упавшие в этой сессии
@@ -35,12 +38,22 @@ public sealed class DownloadManager
     private readonly List<Task> _running = new();
 
     public DownloadManager(IDownloadSource source, PackageInstaller installer, InstallRegistry registry, SettingsService settings,
-        Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null)
+        Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null,
+        Func<AddonCard, CancellationToken, Task<string?>>? description = null)
     {
-        _browser = browser; _ptp = ptp;
+        _browser = browser; _ptp = ptp; _description = description;
         _source = source; _installer = installer; _registry = registry; _settings = settings;
         _emit = emit; _tempDir = tempDir; _log = log ?? (_ => { });
         _slots = new SemaphoreSlim(maxParallel);
+    }
+
+    /// <summary>Карточку открыли: заранее грузим страницу аддона в окне сайта, чтобы проверка шла, пока человек читает описание.</summary>
+    public void Prewarm(string id)
+    {
+        AddonCard? card;
+        lock (_gate) { if (!_cards.TryGetValue(id, out card)) return; }
+        if (_browser == null || card.IsPremium) return;
+        try { _browser.Warm(SitePage(card)); } catch (Exception e) { _log("Прогрев страницы: " + e.Message); }
     }
 
     // ───────── запросы интерфейса
@@ -173,6 +186,7 @@ public sealed class DownloadManager
             Directory.CreateDirectory(temp);
 
             var folders = new List<string>();
+            SiteAdvice? advice = null;
             string? savedPath = null, savedNote = null; // что не подошло для Community и лежит в Загрузках
             string? mergedPath = null, mergedNote = null; // ливреи PMDG, добавленные в пакет-компаньон
             var saveDir = _settings.DownloadsDir();
@@ -192,10 +206,17 @@ public sealed class DownloadManager
                 });
 
                 DownloadTicket? ticket = null;
-                try { ticket = await _source.ResolveAsync(id, fileIds[i], ct); }
-                catch (UserException e) when (e.Code == "dl.captcha" && _browser != null)
+                // Сайт только что требовал проверку — второй раз спрашивать API бесполезно, сразу открываем страницу
+                var knownCheck = _browser != null && DateTime.UtcNow - _siteWantsCheckAt < CheckMemory;
+                if (knownCheck) _log($"{job.Card.Title}: проверка сайта уже требовалась, сразу открываем страницу аддона");
+                else
                 {
-                    _log($"{job.Card.Title}: сайт просит проверку, открываем страницу аддона в окне");
+                    try { ticket = await _source.ResolveAsync(id, fileIds[i], ct); }
+                    catch (UserException e) when (e.Code == "dl.captcha" && _browser != null)
+                    {
+                        _siteWantsCheckAt = DateTime.UtcNow;
+                        _log($"{job.Card.Title}: сайт просит проверку, открываем страницу аддона в окне");
+                    }
                 }
 
                 if (ticket != null)
@@ -210,16 +231,17 @@ public sealed class DownloadManager
                     await _browserGate.WaitAsync(ct);
                     try
                     {
-                        var got = await _browser!.DownloadAsync(SitePage(job.Card), temp, hint, prog, ct);
+                        var got = await _browser!.DownloadAsync(SitePage(job.Card), temp, hint, prog, ct, autoClick: fileIds[i] == 0);
                         archive = got.Path; fileName = got.FileName;
                     }
                     finally { _browserGate.Release(); }
                 }
 
                 Set(id, job, DownloadState.Extracting);
+                advice ??= await ReadAdviceAsync(job.Card, ct);
                 var result = _installer.Install(new InstallRequest(archive, community, job.Card.Title)
                 {
-                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility, Ptp = _ptp,
+                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility, Ptp = _ptp, Advice = advice.Value,
                 }, ct);
                 folders.AddRange(result.Folders);
                 foreach (var w in result.Warnings) _log($"{job.Card.Title}: {w}");
@@ -264,6 +286,20 @@ public sealed class DownloadManager
     }
 
     /// <summary>Страница аддона на сайте: https://flightsim.to/addon/{id}/{slug}.</summary>
+
+    /// <summary>Инструкция автора из описания аддона. Не получилось прочитать — считаем, что её нет: решение примется по содержимому архива.</summary>
+    private async Task<SiteAdvice> ReadAdviceAsync(AddonCard card, CancellationToken ct)
+    {
+        if (_description == null) return SiteAdvice.None;
+        try
+        {
+            var advice = InstallHints.Analyze(await _description(card, ct));
+            if (advice != SiteAdvice.None) _log($"{card.Title}: в описании сайта инструкция «{advice}»");
+            return advice;
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { _log($"{card.Title}: описание не прочитано ({e.Message})"); return SiteAdvice.None; }
+    }
+
     internal static string SitePage(AddonCard c) =>
         $"https://flightsim.to/addon/{Uri.EscapeDataString(c.Id)}" + (string.IsNullOrWhiteSpace(c.Slug) ? "" : "/" + Uri.EscapeDataString(c.Slug));
 

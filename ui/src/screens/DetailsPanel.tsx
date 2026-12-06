@@ -53,6 +53,12 @@ export function DetailsPanel({ card, onClose }: { card: AddonCard; onClose: () =
   }, [card.id]);
 
   useEffect(() => { load(); }, [load]);
+  // Человек дочитывает описание — тем временем страница сайта уже открывается в фоне. Задержка: мимолётные открытия не прогреваем.
+  useEffect(() => {
+    if (card.isPremium) return;
+    const timer = window.setTimeout(() => send({ type: 'download.warm', payload: { id: card.id } }), 1200);
+    return () => window.clearTimeout(timer);
+  }, [card.id, card.isPremium]);
   useEffect(() => { setBackdrop(card.thumbnailUrl); }, [card.thumbnailUrl, setBackdrop]);
 
   const close = useCallback(() => {

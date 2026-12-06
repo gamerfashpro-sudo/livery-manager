@@ -24,7 +24,11 @@ public interface IBrowserDownloader
     /// <param name="pageUrl">страница аддона на сайте</param>
     /// <param name="destDir">куда положить скачанный файл</param>
     /// <param name="hint">подсказка в окне, например «файл 1 из 2»</param>
-    Task<BrowserFile> DownloadAsync(string pageUrl, string destDir, string hint, IProgress<(long done, long? total)> progress, CancellationToken ct);
+    /// <param name="autoClick">само нажимать кнопки Download на странице (только когда нужен основной файл аддона: иначе можно скачать не тот)</param>
+    Task<BrowserFile> DownloadAsync(string pageUrl, string destDir, string hint, IProgress<(long done, long? total)> progress, CancellationToken ct, bool autoClick = false);
+
+    /// <summary>Заранее загрузить страницу аддона в фоне, чтобы к нажатию «Скачать» она уже была открыта. По умолчанию ничего не делает.</summary>
+    void Warm(string pageUrl) { }
 }
 
 /// <summary>

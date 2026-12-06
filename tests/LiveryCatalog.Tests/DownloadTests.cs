@@ -54,8 +54,11 @@ public static class DownloadTests
         public Func<string, byte[]> Content = _ => throw new InvalidOperationException();
         public Func<CancellationToken, Task>? During;
         public List<string> Pages = new(); public int Active, MaxActive;
-        public async Task<BrowserFile> DownloadAsync(string pageUrl, string destDir, string hint, IProgress<(long, long?)> progress, CancellationToken ct)
+        public List<bool> AutoClicks = new(); public List<string> Warmed = new();
+        public void Warm(string pageUrl) { lock (Warmed) Warmed.Add(pageUrl); }
+        public async Task<BrowserFile> DownloadAsync(string pageUrl, string destDir, string hint, IProgress<(long, long?)> progress, CancellationToken ct, bool autoClick = false)
         {
+            lock (AutoClicks) AutoClicks.Add(autoClick);
             var now = Interlocked.Increment(ref Active); lock (this) MaxActive = Math.Max(MaxActive, now);
             try
             {
@@ -81,7 +84,7 @@ public static class DownloadTests
         public List<(string id, string kind, double? pct, string? msg)> Events = new();
 
         public string Saved => Path.Combine(Root, "Downloads", "Livery Catalog");
-        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null)
+        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null, Func<AddonCard, CancellationToken, Task<string?>>? description = null)
         {
             Directory.CreateDirectory(Community24); Directory.CreateDirectory(Community20);
             Settings = new SettingsService(new JsonStore<StoredSettings>(Path.Combine(Root, "app", "settings.json")), new SimLocator(_ => null, _ => false, _ => null), new NoUi(), systemDownloads: () => Path.Combine(Root, "Downloads"));
@@ -89,7 +92,7 @@ public static class DownloadTests
             Registry = new InstallRegistry(Path.Combine(Root, "app", "installed.json"));
             Mgr = new DownloadManager(Source, new PackageInstaller(), Registry, Settings,
                 (id, st, _) => { lock (Events) { Events.Add((id, st.Kind, st.Percent, st.Message)); All.Add((id, st)); } },
-                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser, ptp: ptp);
+                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser, ptp: ptp, description: description);
         }
 
         public static byte[] Zip(params (string name, string content)[] files)
@@ -402,14 +405,32 @@ public static class DownloadTests
             Eq(0, Directory.GetDirectories(r.Community24).Length); True(r.Registry.FindByAddon(Sim.MSFS2024, "9") == null, "в реестре пусто");
         });
 
-        Test("Download: пакет вместе с программой — installed, путь к программе в Загрузках", () =>
+        Test("Download: пакеты и установщик в одном архиве — saved: всё в одной папке в Загрузках, Community пуст", () =>
         {
             using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Zip(("pkg/manifest.json", "{\"title\":\"x\"}"), ("pkg/layout.json", "{}"), ("install.bat", "@echo off"));
+            r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var st = r.Last("9");
+            Eq("saved", st.Kind); True(st.Path != null && File.Exists(Path.Combine(st.Path, "install.bat")) && File.Exists(Path.Combine(st.Path, "pkg", "manifest.json")), st.Path ?? "");
+            True(!Directory.Exists(Path.Combine(r.Community24, "pkg")), "в Community ничего");
+        });
+
+        Test("Download: описание сайта говорит «скопируйте в Community» — пакет в Community, установщик в Загрузках", () =>
+        {
+            using var r = new Rig(description: (_, _) => Task.FromResult<string?>("<p>Copy the folder into your Community folder.</p>"));
             r.Source.Content = (_, _) => Rig.Zip(("pkg/manifest.json", "{\"title\":\"x\"}"), ("pkg/layout.json", "{}"), ("Tool/t.exe", "MZ"));
             r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
             var st = r.Last("9");
-            Eq("installed", st.Kind); True(st.Path != null && File.Exists(Path.Combine(st.Path, "Tool", "t.exe")), st.Path ?? "");
+            Eq("installed", st.Kind); True(st.Path != null && File.Exists(Path.Combine(st.Path, "t.exe")), st.Path ?? "");
             True(Directory.Exists(Path.Combine(r.Community24, "pkg")));
+        });
+
+        Test("Download: описание не читается (ошибка сайта) — решение по содержимому архива, загрузка не падает", () =>
+        {
+            using var r = new Rig(description: (_, _) => throw new HttpRequestException("503"));
+            r.Source.Content = (_, _) => Rig.Zip(("pkg/manifest.json", "{\"title\":\"x\"}"), ("pkg/layout.json", "{}"), ("install.bat", "x"));
+            r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            Eq("saved", r.Last("9").Kind);
         });
 
         Test("Download: два файла — один пакет, второй установщик: installed и путь в Загрузки", () =>
@@ -446,6 +467,30 @@ public static class DownloadTests
             Eq("https://flightsim.to/addon/7/slug-7", browser.Pages.Single());
             True(Directory.Exists(Path.Combine(r.Community24, "from-site")));
             True(r.All.First(x => x.st.Kind == "waitingSite").st.Message!.Length > 10, "подсказка пользователю");
+        });
+
+        Test("Download: после требования проверки следующая загрузка не спрашивает API, а сразу открывает страницу; автонажатие только для основного файла", () =>
+        {
+            var browser = new FakeBrowser { Content = _ => Rig.Pkg("from-site") };
+            using var r = new Rig(browser: browser);
+            var asked = 0;
+            r.Source.BeforeResolve = (_, _) => { Interlocked.Increment(ref asked); throw new UserException("dl.captcha"); };
+            r.Mgr.Start("7", Card("7"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            r.Mgr.Start("8", Card("8"), new[] { 0, 1 }, Sim.MSFS2024); Wait(r);
+            Eq(1, asked, "API спросили один раз, дальше сразу окно");
+            Eq(3, browser.Pages.Count);
+            Seq(new[] { true, true, false }, browser.AutoClicks); // файл 0 — нажимаем сами, файл 1 — нет: на странице можно задеть не ту кнопку
+            Eq("installed", r.Last("8").Kind);
+        });
+
+        Test("Download: прогрев страницы — только для известной бесплатной карточки, без окна и при ошибке ничего не ломает", () =>
+        {
+            var browser = new FakeBrowser();
+            using var r = new Rig(browser: browser);
+            r.Mgr.NoteCards(new[] { Card("1"), Card("2") with { IsPremium = true } });
+            r.Mgr.Prewarm("1"); r.Mgr.Prewarm("2"); r.Mgr.Prewarm("нет такой");
+            Seq(new[] { "https://flightsim.to/addon/1/slug-1" }, browser.Warmed);
+            using var r2 = new Rig(); r2.Mgr.NoteCards(new[] { Card("1") }); r2.Mgr.Prewarm("1"); // без окна сайта
         });
 
         Test("Download: проверка сайта без окна (нет браузерного пути) — прежняя ошибка dl.captcha", () =>

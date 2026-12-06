@@ -16,6 +16,8 @@ public sealed record InstallRequest(string ArchivePath, string CommunityDir, str
     public bool IsUtility { get; init; }
     /// <summary>Распаковщик .ptp; null или недоступный — такие файлы сохраняются в Загрузки.</summary>
     public IPtpExtractor? Ptp { get; init; }
+    /// <summary>Что написано в инструкции автора на сайте (если удалось прочитать).</summary>
+    public SiteAdvice Advice { get; init; }
 }
 
 public sealed record InstallResult(IReadOnlyList<string> Folders, IReadOnlyList<string> Warnings, bool Replaced)
@@ -119,6 +121,13 @@ public sealed class PackageInstaller
                 if (req.SaveDir == null) throw new UserException(PackageLayout.LooksLikePtp(names) ? "pkg.ptp" : "pkg.none");
                 return SaveExtracted(req, entries, ContentClassifier.ReasonFor(names, rejected, req.IsUtility), ct);
             }
+
+            // Рядом с пакетами лежит программа или скрипт (.bat, .exe…): установщик автора, а не просто файлы. Он мог делать что-то ещё,
+            // поэтому весь аддон остаётся единым целым в Загрузках и ничего не раскладывается по Community.
+            // Исключение: на сайте прямо написано «скопируйте в Community» и об установщике ни слова.
+            if (depth == 0 && req.SaveDir != null && req.Advice != SiteAdvice.CopyToCommunity && !roots.Any(r => r.IsArchiveRoot) &&
+                entries.Any(e => !e.IsDirectory && ContentClassifier.IsProgram(e.Path) && !roots.Any(r => e.Path.StartsWith(r.Prefix, StringComparison.OrdinalIgnoreCase))))
+                return SaveExtracted(req, entries, "route.installer", ct);
 
             var plan = PlanDestinations(roots, req.FolderHint);
             var toExtract = entries
@@ -386,7 +395,10 @@ public sealed class PackageInstaller
         CheckSpace(saveDir, total);
 
         var leaf = UniqueDir(saveDir, PackageLayout.SanitizeFolderName(req.FolderHint, "addon"));
-        var dest = new Dest(new PackageRoot("", false), leaf);
+        // Единственная общая обёртка («Addon v1.2/…») лишняя: файлы кладём сразу в папку аддона
+        var tops = files.Select(f => f.Path.Split('/', StringSplitOptions.RemoveEmptyEntries)).ToList();
+        var wrapper = tops.Count > 0 && tops.All(t => t.Length >= 2 && t[0].Equals(tops[0][0], StringComparison.OrdinalIgnoreCase)) && !ContentClassifier.IsSimDirName(tops[0][0]) ? tops[0][0] + "/" : "";
+        var dest = new Dest(new PackageRoot(wrapper, false), leaf);
         try
         {
             Extract(files.Select(f => (f, dest)).ToList(), saveDir, total, req.Progress, ct);
