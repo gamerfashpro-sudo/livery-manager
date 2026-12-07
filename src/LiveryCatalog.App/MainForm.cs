@@ -129,6 +129,7 @@ public sealed class MainForm : Form
         BridgeWiring.RegisterDownloads(_router, downloads);
         BridgeWiring.RegisterAccount(_router, account);
         BridgeWiring.RegisterPtp(_router, _ptp!);
+        BridgeWiring.RegisterUpdates(_router, new UpdateChecker(catalog, registry, Log));
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

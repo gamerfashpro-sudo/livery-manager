@@ -5,6 +5,8 @@ namespace LiveryCatalog.Core.Services;
 
 public sealed class InstalledService
 {
+    /// <summary>Признак строки PMDG в списке установленного: настоящих папок с «:» в имени не бывает.</summary>
+    public const string PmdgPrefix = "pmdg:";
     private readonly SettingsService _settings;
     private readonly InstallRegistry _registry;
     private readonly Action<string> _log;
@@ -38,6 +40,28 @@ public sealed class InstalledService
                 all.Add((sim, Path.Combine(community, p.Folder), p));
         }
 
+        // Ливреи PMDG живут внутри общих пакетов-компаньонов: показываем их отдельными строками и умеем убрать
+        foreach (var e in _registry.AllPmdg())
+        {
+            if (_settings.CommunityFor(e.Sim) is not { Length: > 0 } community) continue;
+            var present = e.Files.Where(f => File.Exists(Path.Combine(community, f.Package, f.Rel.Replace('/', Path.DirectorySeparatorChar)))).ToList();
+            if (present.Count == 0) continue; // файлы убрали вручную
+            long size = 0; foreach (var f in present) try { size += new FileInfo(Path.Combine(community, f.Package, f.Rel.Replace('/', Path.DirectorySeparatorChar))).Length; } catch { }
+            all.Add((e.Sim, community, new InstalledPackage(PmdgPrefix + e.AddonId, e.Title, e.Sim, e.Version, size, e.AddonId, "pmdg")));
+        }
+
+        // Установщики, программы и прочее, что лежит в Загрузках приложения: показываем как «папка в Загрузках»
+        var downloads = _settings.DownloadsDir();
+        foreach (var e in _registry.AllSaved())
+        {
+            var leaf = DownloadsFolder.LeafIn(downloads, e.Path);
+            if (leaf == null || !(Directory.Exists(e.Path) || File.Exists(e.Path))) continue; // другая папка Загрузок или убрали вручную
+            long size;
+            if (File.Exists(e.Path)) { try { size = new FileInfo(e.Path).Length; } catch { size = 0; } }
+            else { lock (_gate) size = _sizes.TryGetValue(Key(e.Sim, e.Path), out var v) ? v : CommunityFolder.UnknownSize; }
+            all.Add((e.Sim, e.Path, new InstalledPackage(DownloadsFolder.Prefix + leaf, e.Title, e.Sim, e.Version, size, e.AddonId, "downloads")));
+        }
+
         var missing = all.Where(x => x.pkg.SizeBytes == CommunityFolder.UnknownSize).Select(x => (x.sim, x.dir, x.pkg.Folder)).ToList();
         if (missing.Count > 0) StartSizeJob(missing);
         return all.Select(x => x.pkg).ToArray();
@@ -67,7 +91,21 @@ public sealed class InstalledService
 
     public Task RemoveAsync(string folder, Sim sim) => Task.Run(() =>
     {
+        if (folder.StartsWith(DownloadsFolder.Prefix, StringComparison.Ordinal))
+        {
+            DownloadsFolder.Remove(_settings.DownloadsDir(), sim, folder[DownloadsFolder.Prefix.Length..], _registry);
+            _log($"Из Загрузок убрано: {folder[DownloadsFolder.Prefix.Length..]}");
+            return;
+        }
         var dir = _settings.CommunityFor(sim) ?? throw new UserException("path.notSet");
+        if (folder.StartsWith(PmdgPrefix, StringComparison.Ordinal))
+        {
+            var entry = _registry.FindPmdg(sim, folder[PmdgPrefix.Length..]) ?? throw new UserException("remove.missing", folder);
+            var n = PmdgLiveries.Remove(dir, entry.Files);
+            _registry.RemovePmdg(sim, entry.AddonId);
+            _log($"PMDG «{entry.Title}»: убрано файлов {n}");
+            return;
+        }
         CommunityFolder.Remove(dir, sim, folder, _registry);
     });
 
@@ -79,6 +117,12 @@ public sealed class InstalledService
         {
             var dir = _settings.CommunityFor(e.Sim);
             if (dir == null || !Directory.Exists(Path.Combine(dir, e.Folder))) continue; // папку удалили вручную
+            map[e.AddonId] = (e.Sim, e.Version);
+        }
+        foreach (var e in _registry.AllPmdg())
+        {
+            var dir = _settings.CommunityFor(e.Sim);
+            if (dir == null || !e.Files.Any(f => File.Exists(Path.Combine(dir, f.Package, f.Rel.Replace('/', Path.DirectorySeparatorChar))))) continue;
             map[e.AddonId] = (e.Sim, e.Version);
         }
         return map;

@@ -10,6 +10,7 @@ import { useFavorites } from '../state/favorites';
 import { useBackdrop } from '../components/Backdrop';
 import { DownloadControl } from '../components/DownloadControl';
 import { Gallery } from '../components/Gallery';
+import { AddonImage } from '../components/AddonImage';
 import { Button, ErrorState, IconButton, SimBadge } from '../components/ui';
 
 const CLOSE_MS = 200;
@@ -31,7 +32,7 @@ function RatingBars({ ratings, label }: { ratings: AddonDetails['ratings']; labe
   );
 }
 
-export function DetailsPanel({ card, onClose }: { card: AddonCard; onClose: () => void }) {
+export function DetailsPanel({ card, onClose, onOpenOther }: { card: AddonCard; onClose: () => void; onOpenOther?: (c: AddonCard) => void }) {
   const { t, fmtCompact, fmtDate, fmtBytes } = useI18n();
   const premiumHint = card.isPremium ? t('card.premiumHint') : '';
   const fav = useFavorites();
@@ -40,6 +41,8 @@ export function DetailsPanel({ card, onClose }: { card: AddonCard; onClose: () =
   const [details, setDetails] = useState<AddonDetails | null>(null);
   const [error, setError] = useState('');
   const [closing, setClosing] = useState(false);
+  // Похожие грузятся после подробностей (нужен slug самолёта) и не мешают чтению: ошибка просто скрывает блок
+  const [related, setRelated] = useState<AddonCard[]>([]);
   const panelRef = useRef<HTMLElement>(null);
   const reqId = useRef(0);
 
@@ -53,6 +56,15 @@ export function DetailsPanel({ card, onClose }: { card: AddonCard; onClose: () =
   }, [card.id]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setRelated([]);
+    if (!details?.aircraftSlug) return;
+    let alive = true;
+    request('addon.related', { id: card.id, aircraft: details.aircraftSlug, category: details.category })
+      .then((r) => { if (alive) setRelated(r); })
+      .catch(() => { /* блок необязательный */ });
+    return () => { alive = false; };
+  }, [details?.aircraftSlug, details?.category, card.id]);
   // Человек дочитывает описание — тем временем страница сайта уже открывается в фоне. Задержка: мимолётные открытия не прогреваем.
   useEffect(() => {
     if (card.isPremium) return;
@@ -183,6 +195,23 @@ export function DetailsPanel({ card, onClose }: { card: AddonCard; onClose: () =
                       </li>
                     ))}
                   </ol>
+                </section>
+              )}
+
+              {related.length > 0 && onOpenOther && (
+                <section className="panel__section" aria-labelledby="rel-h" data-testid="related">
+                  <h2 id="rel-h" className="panel__h">{t('details.related')}</h2>
+                  <ul className="related">
+                    {related.map((r) => (
+                      <li key={r.id}>
+                        <button className="related__item" onClick={() => onOpenOther(r)} title={r.title}>
+                          <AddonImage src={r.thumbnailUrl} alt="" className="related__img" />
+                          <span className="related__title">{r.title}</span>
+                          <span className="related__meta muted">{r.author}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </section>
               )}
 

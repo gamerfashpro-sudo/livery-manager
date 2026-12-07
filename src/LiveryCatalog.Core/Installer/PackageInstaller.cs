@@ -32,6 +32,8 @@ public sealed record InstallResult(IReadOnlyList<string> Folders, IReadOnlyList<
     /// <summary>Ливрея PMDG добавлена в пакет-компаньон (pmdg-aircraft-*-liveries); это общий пакет, поэтому в реестр установленного не пишется.</summary>
     public string? MergedPath { get; init; }
     public string? MergedNote { get; init; }
+    /// <summary>Какие файлы добавлены в пакеты-компаньоны: по ним ливрею потом можно убрать.</summary>
+    public IReadOnlyList<PmdgFile>? MergedFiles { get; init; }
 }
 
 public sealed record InstallLimits(int MaxEntries = 300_000, long MaxBytes = 64L << 30);
@@ -291,6 +293,7 @@ public sealed class PackageInstaller
         {
             MergedPath = r.FirstPackagePath,
             MergedNote = Messages.Get("pmdg.merged", string.Join(", ", r.Packages), r.Files),
+            MergedFiles = r.Added,
         };
     }
 
@@ -333,6 +336,7 @@ public sealed class PackageInstaller
             {
                 MergedPath = merged[0].MergedPath,
                 MergedNote = merged.Count == 1 ? merged[0].MergedNote : string.Join(" ", merged.Select(m => m.MergedNote)),
+                MergedFiles = merged.SelectMany(m => m.MergedFiles ?? Array.Empty<PmdgFile>()).ToList(),
             };
             return true;
         }

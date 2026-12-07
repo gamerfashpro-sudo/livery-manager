@@ -274,6 +274,24 @@ public static class DownloadTests
             var s = r.Mgr.States().Single(); Eq("error", s.State.Kind); Eq("1", s.Card.Id);
         });
 
+        Test("Download: NoteCards — аддон только в Загрузках не «Установлен», но о новой версии сообщаем", () =>
+        {
+            using var r = new Rig();
+            Directory.CreateDirectory(r.Saved);
+            var dir = Path.Combine(r.Saved, "Tool"); Directory.CreateDirectory(dir);
+            r.Registry.UpsertSaved(new SavedEntry("1", Sim.MSFS2024, "Tool", "1.0", "x", new[] { 0 }, dir));
+            var seen = new List<(string, string)>();
+            var mgr = new DownloadManager(r.Source, new PackageInstaller(), r.Registry, r.Settings, (id, st, _) => seen.Add((id, st.Kind)), Path.Combine(r.Root, "tmp"));
+            mgr.NoteCards(new[] { Card("1", version: "1.0") });
+            Eq(0, seen.Count, "та же версия — без «Установлено»");
+            mgr.NoteCards(new[] { Card("1", version: "1.1") });
+            Seq(new[] { ("1", "updateAvailable") }, seen);
+            Directory.Delete(dir);
+            seen.Clear(); var mgr2 = new DownloadManager(r.Source, new PackageInstaller(), r.Registry, r.Settings, (id, st, _) => seen.Add((id, st.Kind)), Path.Combine(r.Root, "tmp"));
+            mgr2.NoteCards(new[] { Card("1", version: "1.1") });
+            Eq(0, seen.Count, "папку убрали вручную — обновление не предлагаем");
+        });
+
         Test("Download: NoteCards — установленный аддон помечается «Установлено», с другой версией «Есть обновление»", () =>
         {
             using var r = new Rig();
@@ -491,6 +509,87 @@ public static class DownloadTests
             r.Mgr.Prewarm("1"); r.Mgr.Prewarm("2"); r.Mgr.Prewarm("нет такой");
             Seq(new[] { "https://flightsim.to/addon/1/slug-1" }, browser.Warmed);
             using var r2 = new Rig(); r2.Mgr.NoteCards(new[] { Card("1") }); r2.Mgr.Prewarm("1"); // без окна сайта
+        });
+
+        Test("Download: ливрея PMDG — файлы запоминаются, в «Установленном» отдельная строка, удаление убирает только её", () =>
+        {
+            using var r = new Rig();
+            var pkg = Path.Combine(r.Community24, "pmdg-aircraft-77w-liveries");
+            var old = Path.Combine(pkg, "SimObjects", "Airplanes", "PMDG 777-300ER", "liveries", "pmdg", "old");
+            Directory.CreateDirectory(old); File.WriteAllText(Path.Combine(old, "t.cfg"), "o");
+            File.WriteAllText(Path.Combine(pkg, "layout.json"), "{\"content\":[{\"path\":\"SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/old/t.cfg\",\"size\":1,\"date\":1}]}");
+            r.Source.Content = (_, _) => Rig.Zip(("SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/new/a.cfg", "1"), ("SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/new/b.dds", "22"));
+            r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+
+            var entry = r.Registry.AllPmdg().Single();
+            Eq("9", entry.AddonId); Eq(2, entry.Files.Length); True(entry.Files.All(f => f.Package == "pmdg-aircraft-77w-liveries"));
+            var svc = new InstalledService(r.Settings, r.Registry);
+            var row = svc.ListAsync().GetAwaiter().GetResult().Single(p => p.Folder == "pmdg:9");
+            Eq("Livery A", row.Title); Eq(3L, row.SizeBytes); Eq("9", row.AddonId);
+            True(svc.InstalledByAddon().ContainsKey("9"), "карточка увидит «Установлено»");
+
+            svc.RemoveAsync("pmdg:9", Sim.MSFS2024).GetAwaiter().GetResult();
+            var fresh = Path.Combine(pkg, "SimObjects", "Airplanes", "PMDG 777-300ER", "liveries", "pmdg", "new");
+            True(!Directory.Exists(fresh), "новая ливрея и её пустая папка убраны");
+            True(File.Exists(Path.Combine(old, "t.cfg")), "чужая ливрея на месте");
+            var paths = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(pkg, "layout.json")))!["content"]!.AsArray().Select(n => n!["path"]!.GetValue<string>()).ToList();
+            Seq(new[] { "SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/old/t.cfg" }, paths);
+            Eq(0, r.Registry.AllPmdg().Count);
+            True(svc.ListAsync().GetAwaiter().GetResult().All(p => p.Folder != "pmdg:9"));
+        });
+
+        Test("Download: папка в Загрузках запоминается, видна строкой «downloads» и удаляется, Community не трогается", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Zip(("pkg/manifest.json", "{\"title\":\"x\"}"), ("pkg/layout.json", "{}"), ("install.bat", "@echo off"));
+            r.Mgr.Start("5", Card("5"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var entry = r.Registry.AllSaved().Single();
+            Eq("5", entry.AddonId); Eq(Sim.MSFS2024, entry.Sim); True(Directory.Exists(entry.Path), entry.Path);
+            // чужая папка рядом с нашей лежит и должна уцелеть
+            var foreign = Path.Combine(r.Saved, "foreign"); Directory.CreateDirectory(foreign); File.WriteAllText(Path.Combine(foreign, "keep.txt"), "k");
+            File.WriteAllText(Path.Combine(r.Community24, "keep.txt"), "k");
+
+            var svc = new InstalledService(r.Settings, r.Registry);
+            var row = svc.ListAsync().GetAwaiter().GetResult().Single(p => p.Kind == "downloads");
+            Eq("5", row.AddonId); Eq(DownloadsFolder.Prefix + Path.GetFileName(entry.Path), row.Folder);
+
+            svc.RemoveAsync(row.Folder, Sim.MSFS2024).GetAwaiter().GetResult();
+            True(!Directory.Exists(entry.Path), "папка аддона убрана");
+            True(File.Exists(Path.Combine(foreign, "keep.txt")), "чужая папка в Загрузках цела");
+            True(File.Exists(Path.Combine(r.Community24, "keep.txt")), "Community цел");
+            Eq(0, r.Registry.AllSaved().Count);
+            True(svc.ListAsync().GetAwaiter().GetResult().All(p => p.Kind != "downloads"));
+        });
+
+        Test("Download: удаление из Загрузок отклоняет чужие имена и записи вне папки Загрузок", () =>
+        {
+            using var r = new Rig();
+            Directory.CreateDirectory(r.Saved);
+            var outside = Path.Combine(r.Root, "outside"); Directory.CreateDirectory(outside); File.WriteAllText(Path.Combine(outside, "x.txt"), "x");
+            var foreign = Path.Combine(r.Saved, "foreign"); Directory.CreateDirectory(foreign);
+            r.Registry.UpsertSaved(new SavedEntry("1", Sim.MSFS2024, "Out", "1", "t", new[] { 0 }, outside));
+            var svc = new InstalledService(r.Settings, r.Registry);
+            foreach (var bad in new[] { "saved:..", "saved:", "saved:a/b", "saved:a\\b", "saved:C:x", "saved:foreign", "saved:outside" })
+            {
+                try { svc.RemoveAsync(bad, Sim.MSFS2024).GetAwaiter().GetResult(); throw new Exception("не отклонено: " + bad); }
+                catch (UserException) { }
+            }
+            True(Directory.Exists(outside) && Directory.Exists(foreign), "ничего не удалено");
+            True(svc.ListAsync().GetAwaiter().GetResult().All(p => p.Kind != "downloads"), "запись вне Загрузок не показывается");
+        });
+
+        Test("Registry: записи Загрузок переживают перезапуск, тот же путь заменяется, а не дублируется; битый файл не ломает запуск", () =>
+        {
+            using var r = new Rig();
+            r.Source.Content = (_, _) => Rig.Zip(("Setup.exe", "MZ"));
+            r.Mgr.Start("6", Card("6"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            var e1 = r.Registry.AllSaved().Single();
+            r.Registry.UpsertSaved(e1 with { Version = "2" });
+            Eq(1, r.Registry.AllSaved().Count); Eq("2", r.Registry.AllSaved().Single().Version);
+            var reopened = new InstallRegistry(Path.Combine(r.Root, "app", "installed.json"));
+            Eq(1, reopened.AllSaved().Count); Eq(e1.Path, reopened.AllSaved().Single().Path);
+            File.WriteAllText(Path.Combine(r.Root, "app", "installed.json.saved.json"), "{ не json");
+            Eq(0, new InstallRegistry(Path.Combine(r.Root, "app", "installed.json")).AllSaved().Count);
         });
 
         Test("Download: проверка сайта без окна (нет браузерного пути) — прежняя ошибка dl.captcha", () =>

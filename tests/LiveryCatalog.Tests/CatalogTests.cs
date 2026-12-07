@@ -72,6 +72,86 @@ public static class CatalogTests
             True(on.FreeOnly && !off.FreeOnly, "старый интерфейс без поля работает как раньше");
         });
 
+        Test("Catalog: похожие — тот же самолёт и тип, самого аддона нет, не больше 8", () =>
+        {
+            var c = new FakeClient { Reply = u => ServerPage(u) };
+            var svc = new CatalogService(c);
+            var res = svc.RelatedAsync("3", "pmdg-boeing-777-300er", "livery").GetAwaiter().GetResult();
+            True(res.All(x => x.Id != "3"), "себя в похожих нет");
+            Eq(8, res.Length);
+            var u = c.Urls[0];
+            True(u.Contains("product=pmdg-boeing-777-300er") && u.Contains("cat=liveries") && u.Contains("sort=popular"), u);
+            c.Urls.Clear();
+            Eq(0, svc.RelatedAsync("3", "", "livery").GetAwaiter().GetResult().Length);
+            True(c.Urls.Count == 0, "без самолёта запроса нет");
+            svc.RelatedAsync("3", "a320", "other").GetAwaiter().GetResult();
+            var other = c.Urls[0]; c.Urls.Clear();
+            svc.RelatedAsync("3", "a320", "all").GetAwaiter().GetResult();
+            Eq(c.Urls[0], other, "«other» запрашивается как «все типы»");
+            True(!other.Contains("cat=liveries&") && other.Contains("aircraft-enhancements"), other);
+        });
+
+        Test("Mapper: у подробностей есть slug самолёта (baseProduct)", () =>
+        {
+            Eq("pmdg-boeing-777-300er", FlightsimMapper.MapDetails(Fixture("detail.json")).AircraftSlug);
+        });
+
+        Test("Updates: версия на сайте другая — обновление найдено, карточка уходит в DownloadManager; та же или пустая — нет", () =>
+        {
+            var reg = new LiveryCatalog.Core.Installer.InstallRegistry(Path.Combine(Path.GetTempPath(), "lc-upd-" + Guid.NewGuid().ToString("N"), "i.json"));
+            reg.Upsert(new("a", Sim.MSFS2024, "1", "Alpha", "1.0", "x", new[] { 0 }, "alpha"));
+            reg.Upsert(new("b", Sim.MSFS2024, "2", "Beta", "3.0", "x", new[] { 0 }, "beta"));
+            reg.Upsert(new("c", Sim.MSFS2024, "3", "Gamma", "1.0", "x", new[] { 0 }, "gamma"));
+            var seen = new List<AddonCard>();
+            var latest = new Dictionary<string, string> { ["1"] = "2.0", ["2"] = " 3.0 ", ["3"] = "" };
+            var c = new FakeClient { Reply = u => { var id = System.Text.RegularExpressions.Regex.Match(u, @"id=(\d+)").Groups[1].Value; return Json($"{{\"id\":{id},\"slug\":\"s\",\"title\":\"T\",\"version\":\"{latest[id]}\"}}"); } };
+            var rep = new UpdateChecker(new CatalogService(c, onCards: x => { lock (seen) seen.AddRange(x); }), reg).CheckAsync().GetAwaiter().GetResult();
+            Eq(3, rep.Checked); Eq(0, rep.Failed);
+            var u = rep.Updates.Single(); Eq("1", u.AddonId); Eq("1.0", u.Installed); Eq("2.0", u.Latest);
+            Eq(3, seen.Count);
+            True(c.Urls.All(x => x.StartsWith("/backend/files/detail?")), "со slug спрашиваем страницу аддона");
+        });
+
+        Test("Updates: один аддон в Community, PMDG и Загрузках — один запрос; без slug ищем по названию; сбой одного не роняет остальных", () =>
+        {
+            var reg = new LiveryCatalog.Core.Installer.InstallRegistry(Path.Combine(Path.GetTempPath(), "lc-upd-" + Guid.NewGuid().ToString("N"), "i.json"));
+            reg.Upsert(new("a", Sim.MSFS2024, "5", "Same", "1.0", "x", new[] { 0 }, "same"));
+            reg.UpsertPmdg(new("5", Sim.MSFS2024, "Same", "1.0", "x", new[] { 0 }, new[] { new LiveryCatalog.Core.Installer.PmdgFile("p", "r") }, "same"));
+            reg.UpsertSaved(new("5", Sim.MSFS2024, "Same", "1.0", "x", new[] { 0 }, "/tmp/zz", "same"));
+            reg.Upsert(new("old", Sim.MSFS2020, "7", "Old entry", "0.9", "x", new[] { 0 })); // запись старого приложения без slug
+            reg.Upsert(new("bad", Sim.MSFS2024, "8", "Broken", "1.0", "x", new[] { 0 }, "bad"));
+            var c = new FakeClient
+            {
+                Reply = u =>
+                {
+                    if (u.Contains("id=8")) throw new InvalidOperationException("HTTP 503");
+                    if (u.Contains("id=5")) return Json("{\"id\":5,\"slug\":\"same\",\"title\":\"Same\",\"version\":\"1.0\"}");
+                    var page = ServerPage(u); // id 1..11, нужного 7 среди них
+                    return page;
+                },
+            };
+            var rep = new UpdateChecker(new CatalogService(c), reg).CheckAsync().GetAwaiter().GetResult();
+            Eq(3, rep.Checked); Eq(1, rep.Failed);
+            Eq(1, c.Urls.Count(x => x.Contains("id=5")));
+            True(c.Urls.Any(x => x.StartsWith("/backend/search/fetch-addons?") && x.Contains("q=Old%20entry")), "поиск по названию");
+            var up = rep.Updates.Single(); Eq("7", up.AddonId); Eq("0.9", up.Installed); Eq("1.0", up.Latest);
+        });
+
+        Test("Updates: не больше 60 аддонов за раз", () =>
+        {
+            var reg = new LiveryCatalog.Core.Installer.InstallRegistry(Path.Combine(Path.GetTempPath(), "lc-upd-" + Guid.NewGuid().ToString("N"), "i.json"));
+            for (var i = 1; i <= 75; i++) reg.Upsert(new("f" + i, Sim.MSFS2024, i.ToString(), "N" + i, "1", "x", new[] { 0 }, "s" + i));
+            var c = new FakeClient { Reply = _ => Json("{\"id\":1,\"version\":\"1\"}") };
+            var rep = new UpdateChecker(new CatalogService(c), reg).CheckAsync().GetAwaiter().GetResult();
+            Eq(UpdateChecker.MaxPerRun, rep.Checked); Eq(UpdateChecker.MaxPerRun, c.Urls.Count);
+        });
+
+        Test("Updates: IsNewer — пустая версия сайта не обновление, регистр и пробелы не важны", () =>
+        {
+            True(UpdateChecker.IsNewer("1.0", "1.1")); True(!UpdateChecker.IsNewer("1.0", " 1.0 ")); True(!UpdateChecker.IsNewer("V2", "v2"));
+            True(!UpdateChecker.IsNewer("1.0", "")); True(UpdateChecker.IsNewer("", "1.0"));
+        });
+
         Test("Catalog: фильтры попадают в адрес и экранируются", () =>
         {
             var c = new FakeClient { Reply = u => ServerPage(u) };

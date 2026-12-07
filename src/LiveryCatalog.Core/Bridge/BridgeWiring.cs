@@ -17,6 +17,7 @@ public static class BridgeWiring
     private sealed record DetailsArg(string Id, string Slug);
     private sealed record CommentsArg(string Id, string Slug, int Page);
     private sealed record FilesArg(string Id);
+    private sealed record RelatedArg(string Id, string Aircraft, string Category);
     private sealed record StartArg(string Id, AddonCard Card, int[] FileIds, Sim Sim);
     private sealed record IdArg(string Id);
     private sealed record StateEvent(string Id, DownloadState State, AddonCard? Card);
@@ -89,6 +90,9 @@ public static class BridgeWiring
     }
 
     /// <summary>Запросы, которым нужен сайт flightsim.to.</summary>
+    public static void RegisterUpdates(BridgeRouter r, UpdateChecker updates) =>
+        r.Request("updates.check", () => updates.CheckAsync());
+
     public static void RegisterCatalog(BridgeRouter r, CatalogService catalog)
     {
         r.Request<CatalogQuery, CatalogPage>("catalog.query", q => catalog.QueryAsync(q));
@@ -97,6 +101,7 @@ public static class BridgeWiring
         r.Request<DetailsArg, AddonDetails>("addon.details", a => catalog.DetailsAsync(a.Id, a.Slug));
         r.Request<CommentsArg, CommentsPage>("addon.comments", a => catalog.CommentsAsync(a.Id, a.Slug, a.Page));
         r.Request<FilesArg, AddonFile[]>("addon.files", a => catalog.FilesAsync(a.Id));
+        r.Request<RelatedArg, AddonCard[]>("addon.related", a => catalog.RelatedAsync(a.Id, a.Aircraft, a.Category));
     }
 
     /// <summary>Событие смены состояния загрузки для интерфейса. Передайте его в DownloadManager как emit.</summary>

@@ -103,6 +103,7 @@ export const ru = {
   'details.size': 'Размер',
   'details.updated': 'Обновлено',
   'details.description': 'Описание',
+  'details.related': 'Похожие',
   'details.versions': 'История версий',
   'details.noChangelog': 'Без описания изменений',
   'details.tags': 'Теги',
@@ -216,7 +217,7 @@ export const ru = {
 
   'toast.close': 'Закрыть уведомление',
   'toast.installed': 'Установлено',
-  'toast.removed': 'Удалено из Community',
+  'toast.removed': 'Удалено',
   'toast.removeFailed': 'Не удалось удалить',
 
   'fav.title': 'Избранное',
@@ -235,6 +236,13 @@ export const ru = {
   'dlq.emptyText': 'Здесь появятся ливреи, которые вы скачиваете.',
   'nav.badge': { one: '{count} активная загрузка', few: '{count} активные загрузки', many: '{count} активных загрузок', other: '{count} активной загрузки' },
 
+  'upd.check': 'Проверить обновления',
+  'upd.checking': 'Проверяем…',
+  'upd.found': { one: 'Найдено обновление: {count}', few: 'Найдено обновлений: {count}', many: 'Найдено обновлений: {count}', other: 'Найдено обновлений: {count}' },
+  'upd.none': 'Все установленные аддоны актуальны',
+  'upd.someFailed': 'Не удалось проверить: {count}',
+  'upd.failedTitle': 'Не удалось проверить обновления',
+  'upd.failedText': 'flightsim.to не ответил. Попробуйте позже.',
   'inst.title': 'Установленное',
   'inst.count': { one: '{count} пакет', few: '{count} пакета', many: '{count} пакетов', other: '{count} пакета' },
   'inst.total': 'всего {size}',
@@ -249,6 +257,10 @@ export const ru = {
   'inst.removing': 'Удаляем',
   'inst.confirmTitle': 'Удалить «{title}»?',
   'inst.confirmText': 'Папка «{folder}» будет удалена из Community вместе со всеми файлами. Это нельзя отменить.',
+  'inst.kind.pmdg': 'Ливрея в пакете PMDG',
+  'inst.kind.downloads': 'Файлы в Загрузках',
+  'inst.confirmPmdg': 'Будут удалены только файлы этой ливреи из пакета-компаньона PMDG, остальные ливреи не тронутся. Это нельзя отменить.',
+  'inst.confirmDownloads': 'Папка будет удалена из Загрузок приложения вместе со всеми файлами. Если вы уже запускали установщик, установленная им программа останется: её удаляют средствами Windows. Это нельзя отменить.',
   'inst.confirmYes': 'Удалить',
   'inst.confirmNo': 'Отмена',
 } as const;

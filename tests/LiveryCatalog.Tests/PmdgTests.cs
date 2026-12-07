@@ -46,6 +46,15 @@ public static class PmdgTests
         public void Dispose() { try { Directory.Delete(Root, true); } catch { } }
     }
 
+    private static string MakeTree(Box b, string file)
+    {
+        var tree = Path.Combine(b.Root, "tree-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(tree, "SimObjects", "Airplanes", "PMDG 777-300ER", "liveries", "pmdg", "new-livery");
+        Directory.CreateDirectory(dir); File.WriteAllText(Path.Combine(dir, file), "1");
+        return tree;
+    }
+    private static T Throws2<T>(Action a) where T : Exception { try { a(); } catch (T e) { return e; } throw new Exception("исключение не брошено: " + typeof(T).Name); }
+
     private const string Rel77 = "SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/new-livery/";
     private static JsonArray Content(string pkgDir) => (JsonArray)JsonNode.Parse(File.ReadAllText(Path.Combine(pkgDir, "layout.json")))!["content"]!;
 
@@ -227,6 +236,49 @@ public static class PmdgTests
             var fake = new FakePtp { OnExtract = (_, outDir) => { Directory.CreateDirectory(Path.Combine(outDir, "Texture.AAL")); File.WriteAllText(Path.Combine(outDir, "Texture.AAL", "a.dds"), "x"); File.WriteAllText(Path.Combine(outDir, "Aircraft.ini"), "[fltsim.0]"); } };
             var r = new PackageInstaller().Install(b.Req(b.Zip(("a.ptp", "1")), fake));
             Eq("route.ptpFailed", r.SavedReason); True(r.SavedNote!.Contains("P3D"), r.SavedNote);
+        });
+
+        Test("PMDG удаление: подделанная запись реестра (чужой пакет, выход из папки) отклоняется, ничего не стирается", () =>
+        {
+            using var b = new Box(); var pkg = b.Companion();
+            var keep = Path.Combine(b.Root, "victim.txt"); File.WriteAllText(keep, "x");
+            foreach (var bad in new[] { new PmdgFile("Community-other", "SimObjects/Airplanes/PMDG 777-300ER/a.cfg"), new PmdgFile("pmdg-aircraft-77w-liveries", "../../../victim.txt"),
+                new PmdgFile("pmdg-aircraft-77w-liveries", "manifest.json"), new PmdgFile("pmdg-aircraft-77w-liveries", "wrap/SimObjects/Airplanes/PMDG X/a.cfg"), new PmdgFile("..", "SimObjects/Airplanes/PMDG X/a") })
+                Throws<UserException>(() => PmdgLiveries.Remove(b.Community, new[] { bad }), bad.Package + "/" + bad.Rel);
+            True(File.Exists(keep) && File.Exists(Path.Combine(pkg, "layout.json")));
+        });
+
+        Test("PMDG удаление: layout.json повреждён — ошибка до удаления, файлы остаются", () =>
+        {
+            using var b = new Box(); var pkg = b.Companion();
+            PmdgInstallResult r = PmdgLiveries.InstallTree(MakeTree(b, "a.cfg"), b.Community, _ => null, default);
+            File.WriteAllText(Path.Combine(pkg, "layout.json"), "{ сломан");
+            var e = Throws2<UserException>(() => PmdgLiveries.Remove(b.Community, r.Added));
+            Eq("pmdg.layoutBroken", e.Code);
+            True(File.Exists(Path.Combine(pkg, r.Added[0].Rel.Replace('/', Path.DirectorySeparatorChar))), "файл не тронут");
+        });
+
+        Test("PMDG удаление: файл уже убрали вручную или пакета нет — без ошибки", () =>
+        {
+            using var b = new Box(); var pkg = b.Companion();
+            var r = PmdgLiveries.InstallTree(MakeTree(b, "a.cfg"), b.Community, _ => null, default);
+            File.Delete(Path.Combine(pkg, r.Added[0].Rel.Replace('/', Path.DirectorySeparatorChar)));
+            Eq(0, PmdgLiveries.Remove(b.Community, r.Added));
+            Directory.Delete(pkg, true);
+            Eq(0, PmdgLiveries.Remove(b.Community, r.Added));
+        });
+
+        Test("Реестр PMDG: повторная установка объединяет файлы, запись переживает перезапуск, битый файл не ломает запуск", () =>
+        {
+            using var b = new Box(); var path = Path.Combine(b.Root, "reg.json");
+            var reg = new InstallRegistry(path);
+            reg.UpsertPmdg(new PmdgEntry("1", LiveryCatalog.Core.Contract.Sim.MSFS2024, "T", "1.0", "x", new[] { 0 }, new[] { new PmdgFile("p", "SimObjects/Airplanes/PMDG X/a") }));
+            reg.UpsertPmdg(new PmdgEntry("1", LiveryCatalog.Core.Contract.Sim.MSFS2024, "T", "1.1", "y", new[] { 0 }, new[] { new PmdgFile("P", "simobjects/airplanes/PMDG X/a"), new PmdgFile("p", "SimObjects/Airplanes/PMDG X/b") }));
+            var again = new InstallRegistry(path).AllPmdg().Single();
+            Eq("1.1", again.Version); Eq(2, again.Files.Length);
+            File.WriteAllText(path + ".pmdg.json", "{ мусор");
+            Eq(0, new InstallRegistry(path).AllPmdg().Count);
+            True(File.Exists(path + ".pmdg.json.broken"));
         });
 
         Test("ptp: пустой результат распаковки и нет пакета-компаньона — в Загрузки", () =>

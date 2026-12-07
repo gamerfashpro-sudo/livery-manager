@@ -200,3 +200,12 @@
 .dl__saved, .dl__wait-box { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--glass-edge); border-radius: var(--r-control); background: var(--glass); }
 .dl__saved-text svg { flex: none; margin-top: 2px; color: var(--accent); }
 .dl__saved .btn { flex: none; }
+
+/* Похожие: лента карточек с горизонтальной прокруткой */
+.related { list-style: none; margin: 0; padding: 0 0 var(--s2); display: flex; gap: var(--s3); overflow-x: auto; scroll-snap-type: x proximity; }
+.related li { flex: 0 0 156px; scroll-snap-align: start; }
+.related__item { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
+.related__img { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-md, 10px); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1); }
+.related__item:hover .related__img, .related__item:focus-visible .related__img { border-color: rgba(240, 169, 64, 0.55); }
+.related__title { font-size: var(--t-sm); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.related__meta { font-size: var(--t-xs, 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

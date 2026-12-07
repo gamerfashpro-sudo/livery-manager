@@ -122,6 +122,8 @@ public sealed class DownloadManager
             var found = installed.Find(c.Id);
             next = found is null ? DownloadState.Idle
                  : SameVersion(found.Value.version, c.Version) ? DownloadState.Installed : DownloadState.UpdateAvailable;
+            // Аддон, лежащий только в Загрузках (установщик), «Установлен» не показываем: неизвестно, запускали ли его. Но о новой версии сообщаем.
+            if (found is null && installed.FindSaved(c.Id) is { } sv && !SameVersion(sv.version, c.Version)) next = DownloadState.UpdateAvailable;
 
             bool changed;
             lock (_gate)
@@ -143,6 +145,7 @@ public sealed class DownloadManager
     private sealed class InstalledLookup
     {
         private readonly Dictionary<string, (Sim sim, string version)> _map = new();
+        private readonly Dictionary<string, (Sim sim, string version)> _saved = new();
         public InstalledLookup(InstallRegistry reg, SettingsService settings)
         {
             foreach (var e in reg.All())
@@ -151,8 +154,17 @@ public sealed class DownloadManager
                 if (dir == null || !Directory.Exists(Path.Combine(dir, e.Folder))) continue; // папку удалили вручную
                 _map[e.AddonId] = (e.Sim, e.Version);
             }
+            foreach (var e in reg.AllPmdg())
+            {
+                var dir = settings.CommunityFor(e.Sim);
+                if (dir == null || !e.Files.Any(f => File.Exists(Path.Combine(dir, f.Package, f.Rel.Replace('/', Path.DirectorySeparatorChar))))) continue;
+                _map[e.AddonId] = (e.Sim, e.Version);
+            }
+            foreach (var e in reg.AllSaved())
+                if (Directory.Exists(e.Path) || File.Exists(e.Path)) _saved[e.AddonId] = (e.Sim, e.Version);
         }
         public (Sim sim, string version)? Find(string id) => _map.TryGetValue(id, out var v) ? v : null;
+        public (Sim sim, string version)? FindSaved(string id) => _saved.TryGetValue(id, out var v) ? v : null;
     }
 
     // ───────── сама загрузка
@@ -187,7 +199,9 @@ public sealed class DownloadManager
 
             var folders = new List<string>();
             SiteAdvice? advice = null;
+            var pmdgFiles = new List<PmdgFile>();
             string? savedPath = null, savedNote = null; // что не подошло для Community и лежит в Загрузках
+            var savedPaths = new List<string>();
             string? mergedPath = null, mergedNote = null; // ливреи PMDG, добавленные в пакет-компаньон
             var saveDir = _settings.DownloadsDir();
             for (var i = 0; i < fileIds.Length; i++)
@@ -248,8 +262,10 @@ public sealed class DownloadManager
                 if (result.SavedPath != null)
                 {
                     savedPath = result.SavedPath; savedNote = result.SavedNote;
+                    savedPaths.Add(result.SavedPath);
                     _log($"{job.Card.Title}: {result.SavedReason} → {result.SavedPath}");
                 }
+                if (result.MergedFiles is { Count: > 0 }) pmdgFiles.AddRange(result.MergedFiles);
                 if (result.MergedPath != null)
                 {
                     mergedPath = result.MergedPath; mergedNote = mergedNote == null ? result.MergedNote : mergedNote + " " + result.MergedNote;
@@ -260,7 +276,13 @@ public sealed class DownloadManager
 
             var now2 = DateTime.UtcNow.ToString("o");
             foreach (var f in folders.Distinct(StringComparer.OrdinalIgnoreCase))
-                _registry.Upsert(new RegistryEntry(f, sim, id, job.Card.Title, job.Card.Version, now2, fileIds));
+                _registry.Upsert(new RegistryEntry(f, sim, id, job.Card.Title, job.Card.Version, now2, fileIds, job.Card.Slug));
+
+            foreach (var sp in savedPaths.Distinct(StringComparer.OrdinalIgnoreCase))
+                _registry.UpsertSaved(new SavedEntry(id, sim, job.Card.Title, job.Card.Version, now2, fileIds, sp, job.Card.Slug));
+
+            if (pmdgFiles.Count > 0)
+                _registry.UpsertPmdg(new PmdgEntry(id, sim, job.Card.Title, job.Card.Version, now2, fileIds, pmdgFiles.ToArray(), job.Card.Slug));
 
             lock (_gate) _derived.Remove(id);
             if (folders.Count == 0 && savedPath != null) Set(id, job, DownloadState.Saved(savedNote ?? "", savedPath));

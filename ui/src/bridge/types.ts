@@ -54,6 +54,7 @@ export interface AddonDetails extends AddonCard {
   airline: string | null;
   createdAt: string;
   sourceUrl: string;
+  aircraftSlug?: string; // slug самолёта на сайте; '' — не привязан
 }
 
 // Комментарии грузятся отдельно (20 на страницу, новые сверху). Ответы связаны через parentId;
@@ -118,6 +119,8 @@ export interface InstalledPackage {
   version: string | null;   // null, если у пакета нет данных (поставлен не через приложение)
   sizeBytes: number;        // -1 — ещё считается, значение придёт событием installed.size
   addonId: string | null;   // id на flightsim.to, если известен
+  // community — папка в Community; pmdg — ливрея внутри общего пакета PMDG; downloads — папка в Загрузках приложения (установщик, программа)
+  kind?: 'community' | 'pmdg' | 'downloads';
 }
 
 // Настройки, которыми владеет C#. Путь null — не задан.
@@ -179,6 +182,13 @@ export interface TrendingQuery {
 
 export interface PtpStatus { installed: boolean; version: string | null; source: string }
 
+// Проверка обновлений: сколько аддонов спросили, на скольких сайт не ответил, у каких версия отличается
+export interface UpdateReport {
+  checked: number;
+  failed: number;
+  updates: { addonId: string; title: string; installed: string; latest: string }[];
+}
+
 export interface AccountStatus {
   loggedIn: boolean;
   name: string | null;
@@ -193,6 +203,8 @@ export interface RequestMap {
   'addon.details': [{ id: string; slug: string }, AddonDetails];
   'addon.comments': [{ id: string; slug: string; page: number }, CommentsPage];
   'addon.files': [{ id: string }, AddonFile[]];
+  // Похожие: тот же самолёт и тип (до 8 штук, самого аддона нет)
+  'addon.related': [{ id: string; aircraft: string; category: CardCategory }, AddonCard[]];
   // Начальные состояния: что уже установлено или имеет обновление. Остальное — idle.
   'downloads.states': [void, DownloadEntry[]];
   'settings.get': [void, AppSettings];
@@ -210,6 +222,7 @@ export interface RequestMap {
   'ptp.status': [void, PtpStatus];
   'ptp.install': [void, PtpStatus];
   'ptp.remove': [void, PtpStatus];
+  'updates.check': [void, UpdateReport];
   'installed.list': [void, InstalledPackage[]];
   // Удаляет папку из Community; при ошибке промис отклоняется с текстом
   'installed.remove': [{ folder: string; sim: Sim }, void]; // одно и то же имя папки может быть в Community обоих симуляторов

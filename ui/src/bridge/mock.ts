@@ -214,6 +214,7 @@ function makeDetails(card: AddonCard): AddonDetails {
     airline: card.category === 'livery' ? card.title.split(' ')[0] : null,
     createdAt: new Date(new Date(card.updatedAt).getTime() - 70 * 86_400_000).toISOString(),
     sourceUrl: `https://flightsim.to/addon/${n}/${card.slug}`,
+    aircraftSlug: aircraftSlug(card.aircraft),
   };
 }
 
@@ -295,6 +296,8 @@ for (const id of ['fs-10003', 'fs-10005', 'fs-10010', 'fs-10012', 'fs-10018']) {
 }
 // Пакеты, поставленные не через приложение: версии и id нет
 installed.set('custom-livery-pack', { folder: 'custom-livery-pack', title: 'custom-livery-pack', sim: 'MSFS2024', version: null, sizeBytes: 54 * 1024 * 1024, addonId: null });
+installed.set('pmdg:900001', { folder: 'pmdg:900001', title: 'PMDG 737-800 — Nordic Blue', sim: 'MSFS2024', version: '1.2', sizeBytes: 38 * 1024 * 1024, addonId: '900001', kind: 'pmdg' });
+installed.set('saved:Airbus Tools', { folder: 'saved:Airbus Tools', title: 'Airbus Tools (installer)', sim: 'MSFS2024', version: '2.0', sizeBytes: 126 * 1024 * 1024, addonId: '900002', kind: 'downloads' });
 installed.set('community-scenery-tweaks', { folder: 'community-scenery-tweaks', title: 'community-scenery-tweaks', sim: 'MSFS2020', version: null, sizeBytes: 12 * 1024 * 1024, addonId: null });
 
 const dlTimers = new Map<string, number>();
@@ -421,6 +424,13 @@ export async function mockRequest<K extends keyof RequestMap>(
       if (qs.has('mockCommentsError') && p.page > 0) throw new Error('flightsim.to не ответил (HTTP 503)');
       return makeComments(card, p.page) as RequestMap[K][1];
     }
+    case 'addon.related': {
+      await delay(250, 500);
+      const a = payload as { id: string; aircraft: string; category: string };
+      if (qs.has('mockRelatedError')) throw new Error('flightsim.to не ответил (HTTP 503)');
+      if (!a.aircraft || qs.has('mockNoRelated')) return [] as RequestMap[K][1];
+      return DB.filter((c) => c.id !== a.id && aircraftSlug(c.aircraft) === a.aircraft).slice(0, 8) as RequestMap[K][1];
+    }
     case 'addon.files': {
       await delay(150, 350);
       const card = DB.find((a) => a.id === (payload as { id: string }).id);
@@ -501,6 +511,13 @@ export async function mockRequest<K extends keyof RequestMap>(
       await delay(300, 600);
       imageCache = 0;
       return loadSettings() as RequestMap[K][1];
+    case 'updates.check': {
+      await delay(900, 1400);
+      if (qs.has('mockUpdatesError')) return { checked: 5, failed: 5, updates: [] } as RequestMap[K][1];
+      if (qs.has('mockNoUpdates')) return { checked: 5, failed: 0, updates: [] } as RequestMap[K][1];
+      const pending = [...dlStates].filter(([, st]) => st.kind === 'updateAvailable').map(([id]) => DB.find((a) => a.id === id)).filter((c): c is AddonCard => !!c);
+      return { checked: 5, failed: qs.has('mockUpdatesPartial') ? 1 : 0, updates: pending.map((c) => ({ addonId: c.id, title: c.title, installed: '1.0', latest: c.version })) } as RequestMap[K][1];
+    }
     case 'installed.list':
       await delay(300, 600);
       if (qs.has('mockSlowSizes')) {

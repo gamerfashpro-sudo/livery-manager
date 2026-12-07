@@ -91,7 +91,7 @@ public static class Messages
         ["ptp.failed"] = ("Распаковщик .ptp завершился с ошибкой: {0}", "The .ptp extractor failed: {0}"),
         ["ptp.timeout"] = ("Распаковщик .ptp не ответил за 5 минут.", "The .ptp extractor didn't finish in 5 minutes."),
         ["remove.badName"] = ("Недопустимое имя папки: «{0}».", "Invalid folder name: “{0}”."),
-        ["remove.missing"] = ("Папки «{0}» уже нет в Community.", "The folder “{0}” is no longer in Community."),
+        ["remove.missing"] = ("«{0}» уже нет на диске.", "“{0}” is already gone from disk."),
         ["remove.busy"] = ("Не удалось удалить «{0}»: {1}", "Couldn't remove “{0}”: {1}"),
     };
 

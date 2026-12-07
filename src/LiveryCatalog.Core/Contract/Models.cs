@@ -57,6 +57,8 @@ public sealed record AddonDetails : AddonCard
     public required string? Airline { get; init; }
     public required string CreatedAt { get; init; }
     public required string SourceUrl { get; init; }
+    /// <summary>Slug самолёта на сайте (значение фильтра «самолёт»); пусто, если аддон не привязан к самолёту.</summary>
+    public string AircraftSlug { get; init; } = "";
 }
 
 public sealed record Comment(
@@ -110,6 +112,7 @@ public sealed record DownloadState
 
 public sealed record DownloadEntry(AddonCard Card, DownloadState State);
 
-public sealed record InstalledPackage(string Folder, string Title, Sim Sim, string? Version, long SizeBytes, string? AddonId);
+/// <summary>Kind: community — папка в Community; pmdg — ливрея в общем пакете PMDG; downloads — папка в Загрузках приложения.</summary>
+public sealed record InstalledPackage(string Folder, string Title, Sim Sim, string? Version, long SizeBytes, string? AddonId, string Kind = "community");
 
 public sealed record AppSettings(string? Community2024, string? Community2020, Sim PreferredSim, long ImageCacheBytes, string DownloadsDir = "");

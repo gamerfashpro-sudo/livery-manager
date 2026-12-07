@@ -104,6 +104,7 @@ export const en: Dict = {
   'details.size': 'Size',
   'details.updated': 'Updated',
   'details.description': 'Description',
+  'details.related': 'Related',
   'details.versions': 'Version history',
   'details.noChangelog': 'No changelog',
   'details.tags': 'Tags',
@@ -217,7 +218,7 @@ export const en: Dict = {
 
   'toast.close': 'Dismiss notification',
   'toast.installed': 'Installed',
-  'toast.removed': 'Removed from Community',
+  'toast.removed': 'Removed',
   'toast.removeFailed': 'Could not remove',
 
   'fav.title': 'Favorites',
@@ -236,6 +237,13 @@ export const en: Dict = {
   'dlq.emptyText': 'Liveries you download will show up here.',
   'nav.badge': { one: '{count} active download', other: '{count} active downloads' },
 
+  'upd.check': 'Check for updates',
+  'upd.checking': 'Checking…',
+  'upd.found': { one: 'Update found: {count}', other: 'Updates found: {count}' },
+  'upd.none': 'Everything installed is up to date',
+  'upd.someFailed': 'Could not check: {count}',
+  'upd.failedTitle': 'Could not check for updates',
+  'upd.failedText': 'flightsim.to did not respond. Try again later.',
   'inst.title': 'Installed',
   'inst.count': { one: '{count} package', other: '{count} packages' },
   'inst.total': '{size} total',
@@ -250,6 +258,10 @@ export const en: Dict = {
   'inst.removing': 'Removing',
   'inst.confirmTitle': 'Remove "{title}"?',
   'inst.confirmText': 'The folder "{folder}" will be deleted from Community with all its files. This cannot be undone.',
+  'inst.kind.pmdg': 'Livery inside the PMDG package',
+  'inst.kind.downloads': 'Files in Downloads',
+  'inst.confirmPmdg': 'Only the files of this livery will be removed from the PMDG companion package; other liveries stay. This cannot be undone.',
+  'inst.confirmDownloads': 'The folder will be deleted from the app Downloads with all its files. If you already ran the installer, the program it installed stays: remove it with Windows. This cannot be undone.',
   'inst.confirmYes': 'Remove',
   'inst.confirmNo': 'Cancel',
 };

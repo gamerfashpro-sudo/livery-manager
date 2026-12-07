@@ -15,7 +15,10 @@ public interface IPtpExtractor
     void Extract(string ptpPath, string outDir, CancellationToken ct);
 }
 
-public sealed record PmdgInstallResult(IReadOnlyList<string> Packages, string FirstPackagePath, int Files);
+/// <summary>Файл, добавленный в пакет-компаньон: имя пакета в Community и путь внутри него (с «/»).</summary>
+public sealed record PmdgFile(string Package, string Rel);
+
+public sealed record PmdgInstallResult(IReadOnlyList<string> Packages, string FirstPackagePath, int Files, IReadOnlyList<PmdgFile> Added);
 
 public static class PmdgLiveries
 {
@@ -136,7 +139,8 @@ public static class PmdgLiveries
             WriteLayout(Path.Combine(pkg, "layout.json"), layouts[pkg], pkg, rels);
 
         var names = written.Keys.Select(Path.GetFileName).Cast<string>().ToList();
-        return new PmdgInstallResult(names, written.Keys.First(), plan.Count);
+        var added = written.SelectMany(w => w.Value.Select(rel => new PmdgFile(Path.GetFileName(w.Key), rel))).ToList();
+        return new PmdgInstallResult(names, written.Keys.First(), plan.Count, added);
     }
 
     private static JsonObject ReadLayout(string path, string pkgName)
@@ -167,5 +171,70 @@ public static class PmdgLiveries
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, layout.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         File.Move(tmp, path, overwrite: true); // layout.json либо старый, либо новый целиком
+    }
+
+    /// <summary>
+    /// Убирает ливреи, добавленные приложением: свои файлы, их строки в layout.json и опустевшие папки. Сам пакет-компаньон остаётся.
+    /// Перед удалением проверяется всё (имя пакета, пути, layout.json), чтобы не оставить пакет наполовину разобранным.
+    /// </summary>
+    public static int Remove(string communityDir, IReadOnlyList<PmdgFile> files)
+    {
+        var community = Path.GetFullPath(communityDir);
+        var byPackage = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            // Удаляем только внутри пакетов-компаньонов и только под SimObjects/Airplanes/PMDG…: запись реестра — это не повод стереть что угодно
+            if (!Companion.IsMatch(f.Package) || !PackageInstaller.IsSafe(f.Rel) || !TryParse(f.Rel, out var idx, out _) || idx != 0)
+                throw new UserException("remove.badName", f.Package + "/" + f.Rel);
+            if (!byPackage.TryGetValue(f.Package, out var list)) byPackage[f.Package] = list = new List<string>();
+            list.Add(f.Rel.Replace('\\', '/'));
+        }
+
+        var layouts = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pkg in byPackage.Keys)
+        {
+            var dir = Path.Combine(community, pkg);
+            if (Directory.Exists(dir)) layouts[pkg] = ReadLayout(Path.Combine(dir, "layout.json"), pkg);
+        }
+
+        var removed = 0;
+        foreach (var (pkg, rels) in byPackage)
+        {
+            var root = Path.Combine(community, pkg);
+            if (!Directory.Exists(root)) continue; // пакет удалили вручную: убирать нечего
+            foreach (var rel in rels)
+            {
+                var path = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
+                if (!path.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal)) throw new UserException("remove.badName", rel);
+                try
+                {
+                    if (!File.Exists(path)) continue;
+                    var fi = new FileInfo(path);
+                    if (fi.Attributes.HasFlag(FileAttributes.ReadOnly)) fi.Attributes = FileAttributes.Normal;
+                    fi.Delete(); removed++;
+                    // Опустевшие папки до корня пакета
+                    for (var d = fi.Directory; d != null && !string.Equals(d.FullName.TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase); d = d.Parent)
+                    {
+                        if (d.EnumerateFileSystemInfos().Any()) break;
+                        d.Delete();
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UserException("remove.busy", pkg, e.Message); }
+            }
+            if (layouts.TryGetValue(pkg, out var layout)) DropFromLayout(Path.Combine(root, "layout.json"), layout, rels);
+        }
+        return removed;
+    }
+
+    private static void DropFromLayout(string path, JsonObject layout, List<string> rels)
+    {
+        if (!File.Exists(path)) return;
+        var mine = new HashSet<string>(rels, StringComparer.OrdinalIgnoreCase);
+        var content = (JsonArray)layout["content"]!;
+        for (var i = content.Count - 1; i >= 0; i--)
+            if (content[i] is JsonObject o && o["path"]?.GetValue<string>() is { } p && mine.Contains(p.Replace('\\', '/'))) content.RemoveAt(i);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, layout.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, path, overwrite: true);
     }
 }

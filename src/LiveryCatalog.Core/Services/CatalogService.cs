@@ -63,6 +63,18 @@ public sealed class CatalogService
         return d;
     }
 
+    /// <summary>
+    /// «Похожие»: то же, что открывает человек на сайте по фильтру «самолёт» (тот же тип аддонов, самые популярные), без самого аддона.
+    /// Отдельного запроса сайта «related» мы не проверяли, поэтому берём проверенный поиск каталога.
+    /// </summary>
+    public async Task<AddonCard[]> RelatedAsync(string id, string aircraftSlug, string category, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(aircraftSlug)) return Array.Empty<AddonCard>();
+        var cat = category is "livery" or "aircraftMod" or "aircraft" or "utility" ? category : "all";
+        var page = await QueryAsync(new CatalogQuery("", "all", cat, aircraftSlug, SortKey.Popular, 0, 12), ct);
+        return page.Items.Where(c => c.Id != id).Take(8).ToArray();
+    }
+
     public async Task<CommentsPage> CommentsAsync(string id, string slug, int page, CancellationToken ct = default)
     {
         var url = $"/backend/files/comments?id={Uri.EscapeDataString(id)}&slug={Uri.EscapeDataString(slug)}&page={Math.Max(0, page) + 1}&sort=desc";

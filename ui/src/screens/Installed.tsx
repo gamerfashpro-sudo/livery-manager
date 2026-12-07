@@ -1,6 +1,6 @@
 // Установленное: пакеты из папки Community. Удаление — только после подтверждения.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpCircle, HardDrive, Loader2, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, HardDrive, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { on, request } from '../bridge/bridge';
 import type { AddonCard, InstalledPackage, Sim, SimFilter } from '../bridge/types';
 import { useI18n } from '../i18n';
@@ -8,6 +8,9 @@ import { useDownloads } from '../state/downloads';
 import { useToast } from '../state/toast';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button, EmptyState, ErrorState, IconButton, SearchField, Segmented, SimBadge } from '../components/ui';
+
+// Один раз за запуск приложения проверяем обновления сами, дальше — по кнопке
+let autoChecked = false;
 
 export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => void; onGoCatalog: () => void }) {
   const { t, fmtBytes } = useI18n();
@@ -20,6 +23,7 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
   const [sim, setSim] = useState<SimFilter>('all');
   const [confirm, setConfirm] = useState<InstalledPackage | null>(null);
   const [removing, setRemoving] = useState<Set<string>>(new Set());
+  const [checking, setChecking] = useState(false);
   const reqId = useRef(0);
 
   const load = useCallback((silent: boolean) => {
@@ -60,6 +64,28 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
     setList((l) => l && l.map((p) => (p.folder === e.folder && p.sim === e.sim ? { ...p, sizeBytes: e.sizeBytes } : p)));
   }), []);
 
+  const checkUpdates = useCallback((auto: boolean) => {
+    setChecking(true);
+    request('updates.check', undefined)
+      .then((r) => {
+        if (r.updates.length > 0) {
+          toast({ kind: 'success', title: t('upd.found', { count: r.updates.length }), text: r.updates.slice(0, 4).map((u) => `${u.title}: ${u.installed} → ${u.latest}`).concat(r.updates.length > 4 ? [`… +${r.updates.length - 4}`] : []).join('\n') });
+        } else if (r.checked > 0 && r.failed >= r.checked) {
+          if (!auto) toast({ kind: 'error', title: t('upd.failedTitle'), text: t('upd.failedText') });
+        } else if (!auto) {
+          toast({ kind: 'success', title: t('upd.none'), text: r.failed > 0 ? t('upd.someFailed', { count: r.failed }) : undefined });
+        }
+      })
+      .catch((e) => { if (!auto) toast({ kind: 'error', title: t('upd.failedTitle'), text: e instanceof Error ? e.message : String(e) }); })
+      .finally(() => setChecking(false));
+  }, [toast, t]);
+
+  useEffect(() => {
+    if (!list || list.length === 0 || autoChecked) return;
+    autoChecked = true;
+    checkUpdates(true);
+  }, [list, checkUpdates]);
+
   const sizesPending = (list ?? []).some((p) => p.sizeBytes < 0);
   const total = useMemo(() => (list ?? []).reduce((a, p) => a + Math.max(0, p.sizeBytes), 0), [list]);
 
@@ -74,6 +100,12 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
         </div>
         {list && list.length > 0 && (
           <div className="page-tools">
+            <Button
+              variant="glass" disabled={checking} onClick={() => checkUpdates(false)}
+              icon={checking ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
+            >
+              {checking ? t('upd.checking') : t('upd.check')}
+            </Button>
             <Segmented<SimFilter>
               label={t('filter.sim')} value={sim} onChange={setSim}
               options={[
@@ -122,6 +154,7 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
             const card = p.addonId ? dl.cardOf(p.addonId) : undefined;
             const hasUpdate = !!p.addonId && dl.get(p.addonId).kind === 'updateAvailable';
             const busy = removing.has(p.folder);
+            const kind = p.kind ?? 'community';
             return (
               <li key={p.folder} className={`row row--pkg glass ${busy ? 'is-busy' : ''}`} aria-busy={busy}>
                 <div className="row__info">
@@ -130,7 +163,9 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
                     : <span className="row__title row__title--static">{p.title}</span>}
                   <p className="row__sub">
                     <SimBadge sim={p.sim} />
-                    <span className="row__folder num" title={p.folder}>{p.folder}</span>
+                    {kind === 'community'
+                      ? <span className="row__folder num" title={p.folder}>{p.folder}</span>
+                      : <span className="row__folder" data-testid="kind-note">{t(`inst.kind.${kind}`)}</span>}
                   </p>
                 </div>
                 <dl className="row__meta num">
@@ -160,7 +195,7 @@ export function Installed({ onOpen, onGoCatalog }: { onOpen: (a: AddonCard) => v
       {confirm && (
         <ConfirmDialog
           title={t('inst.confirmTitle', { title: confirm.title })}
-          text={t('inst.confirmText', { folder: confirm.folder })}
+          text={confirm.kind === 'pmdg' ? t('inst.confirmPmdg') : confirm.kind === 'downloads' ? t('inst.confirmDownloads') : t('inst.confirmText', { folder: confirm.folder })}
           confirmLabel={t('inst.confirmYes')}
           cancelLabel={t('inst.confirmNo')}
           onConfirm={() => remove(confirm)}

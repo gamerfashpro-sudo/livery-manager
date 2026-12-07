@@ -48,7 +48,7 @@ export function App() {
             </div>
           )}
           {selected && (
-            <DetailsPanel key={selected.id} card={selected} onClose={() => setSelected(null)} />
+            <DetailsPanel key={selected.id} card={selected} onClose={() => setSelected(null)} onOpenOther={setSelected} />
           )}
         </main>
       </div>

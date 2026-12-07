@@ -133,6 +133,7 @@ public static class FlightsimMapper
             Airline = e.StrOrNull("airline"),
             CreatedAt = e.Str("createdAt"),
             SourceUrl = AbsoluteUrl(e.Str("link")),
+            AircraftSlug = e.Str("baseProduct"),
         };
     }
 

@@ -204,7 +204,7 @@ public static class MapperTests
         Test("json: null в контракте пишется явно", () =>
         {
             var j = Json.Serialize(new InstalledPackage("a", "A", Sim.MSFS2024, null, 5, null));
-            Eq("{\"folder\":\"a\",\"title\":\"A\",\"sim\":\"MSFS2024\",\"version\":null,\"sizeBytes\":5,\"addonId\":null}", j);
+            Eq("{\"folder\":\"a\",\"title\":\"A\",\"sim\":\"MSFS2024\",\"version\":null,\"sizeBytes\":5,\"addonId\":null,\"kind\":\"community\"}", j);
             var s = Json.Serialize(new AppSettings(null, "C:\\x", Sim.MSFS2024, 0));
             Eq("{\"community2024\":null,\"community2020\":\"C:\\\\x\",\"preferredSim\":\"MSFS2024\",\"imageCacheBytes\":0,\"downloadsDir\":\"\"}", s);
         });
