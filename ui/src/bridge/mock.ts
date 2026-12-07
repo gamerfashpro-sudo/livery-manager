@@ -362,6 +362,7 @@ const SET_KEY = 'mock.settings';
 const DEF_2024 = 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community';
 const DEF_2020 = 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.FlightSimulator_8wekyb3d8bbwe\\LocalCache\\Packages\\Community';
 let imageCache = 148 * 1024 * 1024;
+const shortcuts = { desktop: false, startMenu: false };
 let ptpOn = (() => { try { return localStorage.getItem('mock.ptp') === '1'; } catch { return false; } })();
 let accountIn = (() => { try { return localStorage.getItem('mock.account') === '1'; } catch { return false; } })();
 function loadSettings(): AppSettings {
@@ -483,6 +484,19 @@ export async function mockRequest<K extends keyof RequestMap>(
       }
       saveSettings(next);
       return { settings: next, found } as RequestMap[K][1];
+    }
+    case 'archives.status':
+      await delay(80, 200);
+      return (qs.has('mockNoArchiveTool') ? { available: false, tool: '' } : { available: true, tool: '7z' }) as RequestMap[K][1];
+    case 'shortcut.status':
+      await delay(60, 150);
+      return { desktop: shortcuts.desktop, startMenu: shortcuts.startMenu } as RequestMap[K][1];
+    case 'shortcut.create': {
+      await delay(300, 600);
+      if (qs.has('mockShortcutError')) throw new Error('Не удалось создать ярлык: доступ запрещён');
+      const place = (payload as { place: 'desktop' | 'startMenu' }).place;
+      shortcuts[place] = true;
+      return { desktop: shortcuts.desktop, startMenu: shortcuts.startMenu } as RequestMap[K][1];
     }
     case 'ptp.status':
       await delay(100, 250);

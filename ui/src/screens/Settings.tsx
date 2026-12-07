@@ -1,8 +1,8 @@
 // Настройки: папки Community, язык, кэш изображений.
 import { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, Check, Download, ExternalLink, FolderOpen, Loader2, LogIn, ScanSearch, Trash2, X } from 'lucide-react';
+import { AlertCircle, Check, Download, ExternalLink, FolderOpen, Loader2, LogIn, MonitorSmartphone, ScanSearch, Trash2, X } from 'lucide-react';
 import { request, send } from '../bridge/bridge';
-import type { AccountStatus, PtpStatus, Sim } from '../bridge/types';
+import type { AccountStatus, ArchivesStatus, PtpStatus, ShortcutStatus, Sim } from '../bridge/types';
 import { useI18n, type Lang } from '../i18n';
 import { useSettings } from '../state/settings';
 import { useToast } from '../state/toast';
@@ -92,6 +92,8 @@ export function Settings() {
 
         <AccountCard />
         <PtpCard />
+        <ArchivesCard />
+        <ShortcutsCard />
 
         <section className="set__card glass" aria-labelledby="set-lang">
           <div className="set__row">
@@ -317,6 +319,80 @@ function PtpCard() {
         {status?.installed
           ? <Button variant="glass" icon={busy ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />} disabled={busy} onClick={() => run('ptp.remove')}>{t('set.ptpRemove')}</Button>
           : <Button variant="primary" icon={busy ? <Loader2 size={16} className="spin" /> : <Download size={16} />} disabled={busy || !status} onClick={() => run('ptp.install')}>{t('set.ptpInstall')}</Button>}
+      </div>
+    </section>
+  );
+}
+
+// Чем приложение распаковывает RAR и 7z: своих распаковщиков нет, берётся 7-Zip или tar.exe из Windows
+function ArchivesCard() {
+  const { t } = useI18n();
+  const [st, setSt] = useState<ArchivesStatus | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    request('archives.status', undefined)
+      .then((r) => { if (alive) setSt(r); })
+      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { alive = false; };
+  }, []);
+  const line = error ? t('set.arcError', { error }) : !st ? t('set.arcChecking') : st.available ? t('set.arcOn', { tool: st.tool }) : t('set.arcOff');
+  return (
+    <section className="set__card glass" aria-labelledby="set-arc">
+      <div className="set__row">
+        <div>
+          <h2 id="set-arc" className="set__h">{t('set.arc')}</h2>
+          <p className="set__hint">{t('set.arcHint')}</p>
+          <p className={`set__hint ${st?.available && !error ? 'set__ok' : ''}`} role="status" aria-live="polite" data-testid="arc-status">{line}</p>
+          {st && !st.available && (
+            <p className="set__hint">
+              <a href="https://www.7-zip.org/" target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); send({ type: 'link.open', payload: { url: 'https://www.7-zip.org/' } }); }}>
+                <ExternalLink size={12} /> {t('set.arcGet')}
+              </a>
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ShortcutsCard() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [st, setSt] = useState<ShortcutStatus | null>(null);
+  const [busy, setBusy] = useState<'desktop' | 'startMenu' | null>(null);
+  useEffect(() => {
+    let alive = true;
+    request('shortcut.status', undefined).then((r) => { if (alive) setSt(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const make = (place: 'desktop' | 'startMenu') => {
+    setBusy(place);
+    request('shortcut.create', { place })
+      .then((r) => { setSt(r); toast({ kind: 'success', title: t(place === 'desktop' ? 'set.scDesktopDone' : 'set.scStartDone') }); })
+      .catch((e) => toast({ kind: 'error', title: t('set.scFailed'), text: e instanceof Error ? e.message : String(e) }))
+      .finally(() => setBusy(null));
+  };
+  const row = (place: 'desktop' | 'startMenu', done: boolean | undefined, label: string) => (
+    <Button
+      variant="glass" disabled={busy !== null || !st} onClick={() => make(place)}
+      icon={busy === place ? <Loader2 size={16} className="spin" /> : done ? <Check size={16} /> : <MonitorSmartphone size={16} />}
+    >
+      {done ? t('set.scAgain', { place: label }) : label}
+    </Button>
+  );
+  return (
+    <section className="set__card glass" aria-labelledby="set-sc">
+      <div className="set__row">
+        <div>
+          <h2 id="set-sc" className="set__h">{t('set.sc')}</h2>
+          <p className="set__hint">{t('set.scHint')}</p>
+        </div>
+        <div className="set__actions">
+          {row('desktop', st?.desktop, t('set.scDesktop'))}
+          {row('startMenu', st?.startMenu, t('set.scStart'))}
+        </div>
       </div>
     </section>
   );

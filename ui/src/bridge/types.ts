@@ -180,6 +180,8 @@ export interface TrendingQuery {
   pageSize: number;
 }
 
+export interface ArchivesStatus { available: boolean; tool: string }
+export interface ShortcutStatus { desktop: boolean; startMenu: boolean }
 export interface PtpStatus { installed: boolean; version: string | null; source: string }
 
 // Проверка обновлений: сколько аддонов спросили, на скольких сайт не ответил, у каких версия отличается
@@ -219,6 +221,10 @@ export interface RequestMap {
   // Вошёл ли пользователь на flightsim.to. login открывает окно сайта и возвращается, когда его закрыли
   'account.status': [void, AccountStatus];
   'account.login': [void, AccountStatus];
+  // Чем распаковываются RAR и 7z (7-Zip или tar.exe из Windows)
+  'archives.status': [void, ArchivesStatus];
+  'shortcut.status': [void, ShortcutStatus];
+  'shortcut.create': [{ place: 'desktop' | 'startMenu' }, ShortcutStatus];
   'ptp.status': [void, PtpStatus];
   'ptp.install': [void, PtpStatus];
   'ptp.remove': [void, PtpStatus];

@@ -142,3 +142,9 @@
 .pick__size { flex: none; font-size: var(--t-sm); }
 .pick__hint { margin: var(--s3) 0 0; font-size: var(--t-xs); line-height: 1.5; }
 .set__ok { color: var(--ok, #7ee2a8); }
+
+/* Несколько кнопок в строке настройки: столбиком */
+.set__actions { display: flex; flex-direction: column; gap: var(--s2); align-items: stretch; flex-shrink: 0; }
+/* Ссылки в подсказках настроек — в цвете акцента, а не синие браузерные */
+.set__hint a { color: var(--sodium); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.set__hint a:hover, .set__hint a:focus-visible { text-decoration: underline; }

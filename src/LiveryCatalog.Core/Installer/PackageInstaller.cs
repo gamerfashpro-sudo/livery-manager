@@ -16,6 +16,8 @@ public sealed record InstallRequest(string ArchivePath, string CommunityDir, str
     public bool IsUtility { get; init; }
     /// <summary>Распаковщик .ptp; null или недоступный — такие файлы сохраняются в Загрузки.</summary>
     public IPtpExtractor? Ptp { get; init; }
+    /// <summary>Распаковщик RAR и 7z (7-Zip или tar.exe из Windows); null или недоступный — такие архивы сохраняются в Загрузки как есть.</summary>
+    public IArchiveExtractor? Archives { get; init; }
     /// <summary>Что написано в инструкции автора на сайте (если удалось прочитать).</summary>
     public SiteAdvice Advice { get; init; }
 }
@@ -64,11 +66,23 @@ public sealed class PackageInstaller
         switch (ArchiveSniffer.Detect(req.ArchivePath))
         {
             case ArchiveKind.Rar:
-                if (req.SaveDir == null) throw new UserException("archive.rar");
-                return SaveRaw(req, "route.rar", ".rar", RawKind.Other);
             case ArchiveKind.SevenZip:
-                if (req.SaveDir == null) throw new UserException("archive.7z");
-                return SaveRaw(req, "route.7z", ".7z", RawKind.Other);
+            {
+                var rar = ArchiveSniffer.Detect(req.ArchivePath) == ArchiveKind.Rar;
+                string? failure = null;
+                if (depth == 0 && req.Archives is { IsAvailable: true } extractor)
+                {
+                    // Распаковываем во временную папку, проверяем и собираем обычный zip: дальше всё идёт тем же путём, что и для zip
+                    try { return InstallViaExtraction(req, extractor, ct, depth); }
+                    catch (UserException e) when (req.SaveDir != null && e.Code is "archive.extractFailed" or "archive.noExtractor")
+                    {
+                        failure = Messages.Get(e.Code, e.Args);
+                    }
+                }
+                if (req.SaveDir == null) throw new UserException(rar ? "archive.rar" : "archive.7z");
+                if (failure != null) return SaveRaw(req, rar ? "route.rarFailed" : "route.7zFailed", rar ? ".rar" : ".7z", RawKind.Other, failure);
+                return SaveRaw(req, rar ? "route.rar" : "route.7z", rar ? ".rar" : ".7z", RawKind.Other);
+            }
             case ArchiveKind.Unknown:
                 // Не архив: программу, PDF или другой файл сохраняем как есть; пустое и веб-страницу считаем ошибкой скачивания
                 var raw = ContentClassifier.SniffRaw(req.ArchivePath);
@@ -157,6 +171,50 @@ public sealed class PackageInstaller
             {
                 TryDelete(staging);
                 TryDeleteIfEmpty(Path.Combine(parent, StagingDirName));
+            }
+        }
+    }
+
+    // ───────── RAR и 7z: распаковка внешней программой
+
+    private InstallResult InstallViaExtraction(InstallRequest req, IArchiveExtractor extractor, CancellationToken ct, int depth)
+    {
+        var baseDir = Path.GetDirectoryName(Path.GetFullPath(req.ArchivePath))!;
+        var stage = Path.Combine(baseDir, "x-" + Guid.NewGuid().ToString("N"));
+        var zipPath = stage + ".zip";
+        try
+        {
+            if (_freeSpace(baseDir) is { } free && free < new FileInfo(req.ArchivePath).Length * 3L) throw new UserException("archive.noSpace");
+            extractor.Extract(req.ArchivePath, stage, ct);
+            CheckExtractedTree(stage);
+            ZipFile.CreateFromDirectory(stage, zipPath, CompressionLevel.NoCompression, includeBaseDirectory: false);
+            TryDelete(stage);
+            return Install(req with { ArchivePath = zipPath }, ct, depth); // тот же уровень: для содержимого действуют все правила обычного zip
+        }
+        finally
+        {
+            TryDelete(stage);
+            try { File.Delete(zipPath); } catch { }
+        }
+    }
+
+    /// <summary>Чужая программа могла создать что угодно: ссылки и неподходящие имена не пропускаем, размер и число файлов ограничиваем.</summary>
+    private void CheckExtractedTree(string stage)
+    {
+        var root = Path.GetFullPath(stage).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        long sum = 0; var count = 0;
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
+        foreach (var path in Directory.EnumerateFileSystemEntries(stage, "*", opts))
+        {
+            var full = Path.GetFullPath(path);
+            var rel = full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full[root.Length..].Replace('\\', '/') : null;
+            var attrs = File.GetAttributes(path);
+            if (rel == null || attrs.HasFlag(FileAttributes.ReparsePoint) || !IsSafe(rel)) throw new UserException("archive.unsafe", rel ?? path);
+            if (++count > _limits.MaxEntries) throw new UserException("archive.tooMany", count);
+            if (!attrs.HasFlag(FileAttributes.Directory))
+            {
+                sum += new FileInfo(path).Length;
+                if (sum > _limits.MaxBytes) throw new UserException("archive.tooBig", FormatBytes(sum));
             }
         }
     }

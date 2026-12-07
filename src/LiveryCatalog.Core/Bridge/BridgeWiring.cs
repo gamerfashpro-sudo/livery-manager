@@ -116,6 +116,26 @@ public static class BridgeWiring
         r.Command<IdArg>("download.warm", a => downloads.Prewarm(a.Id));
     }
 
+    /// <summary>Чем распаковываются RAR и 7z на этом компьютере (для строки в Настройках).</summary>
+    public sealed record ArchivesStatus(bool Available, string Tool);
+
+    public static void RegisterArchives(BridgeRouter r, IArchiveExtractor archives) =>
+        r.Request("archives.status", () => Task.FromResult(new ArchivesStatus(archives.IsAvailable, archives.Name)));
+
+    private sealed record ShortcutArg(string Place);
+
+    public static void RegisterShortcuts(BridgeRouter r, IShortcutMaker maker)
+    {
+        ShortcutStatus Status() => new(maker.Exists(ShortcutPlace.Desktop), maker.Exists(ShortcutPlace.StartMenu));
+        r.Request("shortcut.status", () => Task.FromResult(Status()));
+        r.Request<ShortcutArg, ShortcutStatus>("shortcut.create", a =>
+        {
+            var place = a.Place switch { "desktop" => ShortcutPlace.Desktop, "startMenu" => ShortcutPlace.StartMenu, _ => throw new UserException("shortcut.badPlace", a.Place) };
+            maker.Create(place);
+            return Task.FromResult(Status());
+        });
+    }
+
     public static void RegisterPtp(BridgeRouter r, IPtpTool tool)
     {
         r.Request("ptp.status", () => Task.FromResult(tool.Status()));

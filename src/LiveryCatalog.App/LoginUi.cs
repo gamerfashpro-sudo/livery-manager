@@ -26,7 +26,7 @@ public sealed class LoginUi : IAccountUi
             var form = new Form
             {
                 Text = "flightsim.to — вход / sign in", Size = new Size(1000, 760), StartPosition = FormStartPosition.CenterParent,
-                BackColor = Color.FromArgb(11, 13, 18),
+                BackColor = Color.FromArgb(11, 13, 18), Icon = (_owner as Form)?.Icon,
             };
             var view = new WebView2 { Dock = DockStyle.Fill };
             form.Controls.Add(view);

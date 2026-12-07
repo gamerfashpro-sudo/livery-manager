@@ -147,6 +147,7 @@ public sealed class PageDownloadUi : IBrowserDownloader
             {
                 Text = "flightsim.to — Download", Size = new Size(1100, 800), StartPosition = FormStartPosition.Manual,
                 Location = new Point(OffScreen, OffScreen), ShowInTaskbar = false, BackColor = Color.FromArgb(11, 13, 18),
+                Icon = (_owner as Form)?.Icon,
             };
             var banner = new Label
             {

@@ -26,6 +26,7 @@ public sealed class DownloadManager
     private readonly SemaphoreSlim _slots;
     private readonly IBrowserDownloader? _browser;
     private readonly IPtpExtractor? _ptp;
+    private readonly IArchiveExtractor? _archives;
     private readonly Func<AddonCard, CancellationToken, Task<string?>>? _description; // описание аддона с сайта: из него читаем инструкцию автора
     private readonly SemaphoreSlim _browserGate = new(1); // окно сайта одно: проверки идут по очереди
     private DateTime _siteWantsCheckAt = DateTime.MinValue; // когда сайт в последний раз потребовал проверку
@@ -39,8 +40,9 @@ public sealed class DownloadManager
 
     public DownloadManager(IDownloadSource source, PackageInstaller installer, InstallRegistry registry, SettingsService settings,
         Action<string, DownloadState, AddonCard?> emit, string tempDir, Action<string>? log = null, int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null,
-        Func<AddonCard, CancellationToken, Task<string?>>? description = null)
+        Func<AddonCard, CancellationToken, Task<string?>>? description = null, IArchiveExtractor? archives = null)
     {
+        _archives = archives;
         _browser = browser; _ptp = ptp; _description = description;
         _source = source; _installer = installer; _registry = registry; _settings = settings;
         _emit = emit; _tempDir = tempDir; _log = log ?? (_ => { });
@@ -255,7 +257,7 @@ public sealed class DownloadManager
                 advice ??= await ReadAdviceAsync(job.Card, ct);
                 var result = _installer.Install(new InstallRequest(archive, community, job.Card.Title)
                 {
-                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility, Ptp = _ptp, Advice = advice.Value,
+                    SaveDir = saveDir, FileName = fileName, IsUtility = job.Card.Category == CardCategory.Utility, Ptp = _ptp, Archives = _archives, Advice = advice.Value,
                 }, ct);
                 folders.AddRange(result.Folders);
                 foreach (var w in result.Warnings) _log($"{job.Card.Title}: {w}");

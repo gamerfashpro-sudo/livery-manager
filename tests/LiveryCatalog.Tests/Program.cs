@@ -12,4 +12,6 @@ CatalogTests.Register();
 DownloadTests.Register();
 AccountTests.Register();
 InstalledTests.Register();
+ArchiveTests.Register();
+SystemTests.Register();
 return T.Run(args);

@@ -74,6 +74,17 @@ public static class DownloadTests
         }
     }
 
+    private sealed class RarFake : IArchiveExtractor
+    {
+        public int Calls; public bool IsAvailable => true; public string Name => "fake";
+        public void Extract(string archive, string outDir, CancellationToken ct)
+        {
+            Calls++; Directory.CreateDirectory(Path.Combine(outDir, "pk"));
+            File.WriteAllText(Path.Combine(outDir, "pk", "manifest.json"), "{\"content_type\":\"LIVERY\",\"title\":\"T\",\"package_version\":\"1.0.0\",\"creator\":\"c\"}");
+            File.WriteAllText(Path.Combine(outDir, "pk", "layout.json"), "{}");
+        }
+    }
+
     private sealed class Rig : IDisposable
     {
         public string Root = Path.Combine(Path.GetTempPath(), "lc-test-" + Guid.NewGuid().ToString("N"));
@@ -84,7 +95,7 @@ public static class DownloadTests
         public List<(string id, string kind, double? pct, string? msg)> Events = new();
 
         public string Saved => Path.Combine(Root, "Downloads", "Livery Catalog");
-        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null, Func<AddonCard, CancellationToken, Task<string?>>? description = null)
+        public Rig(int maxParallel = 2, IBrowserDownloader? browser = null, IPtpExtractor? ptp = null, Func<AddonCard, CancellationToken, Task<string?>>? description = null, IArchiveExtractor? archives = null)
         {
             Directory.CreateDirectory(Community24); Directory.CreateDirectory(Community20);
             Settings = new SettingsService(new JsonStore<StoredSettings>(Path.Combine(Root, "app", "settings.json")), new SimLocator(_ => null, _ => false, _ => null), new NoUi(), systemDownloads: () => Path.Combine(Root, "Downloads"));
@@ -92,7 +103,7 @@ public static class DownloadTests
             Registry = new InstallRegistry(Path.Combine(Root, "app", "installed.json"));
             Mgr = new DownloadManager(Source, new PackageInstaller(), Registry, Settings,
                 (id, st, _) => { lock (Events) { Events.Add((id, st.Kind, st.Percent, st.Message)); All.Add((id, st)); } },
-                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser, ptp: ptp, description: description);
+                Path.Combine(Root, "tmp"), maxParallel: maxParallel, browser: browser, ptp: ptp, description: description, archives: archives);
         }
 
         public static byte[] Zip(params (string name, string content)[] files)
@@ -536,6 +547,17 @@ public static class DownloadTests
             Seq(new[] { "SimObjects/Airplanes/PMDG 777-300ER/liveries/pmdg/old/t.cfg" }, paths);
             Eq(0, r.Registry.AllPmdg().Count);
             True(svc.ListAsync().GetAwaiter().GetResult().All(p => p.Folder != "pmdg:9"));
+        });
+
+        Test("Download: RAR от сайта распаковывается переданным распаковщиком и ставится как обычный пакет", () =>
+        {
+            var x = new RarFake();
+            using var r = new Rig(archives: x);
+            r.Source.Content = (_, _) => new byte[] { 0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0, 0, 1, 2, 3 };
+            r.Mgr.Start("9", Card("9"), new[] { 0 }, Sim.MSFS2024); Wait(r);
+            Eq(1, x.Calls); Eq("installed", r.Events.Last(e => e.id == "9").kind);
+            Eq(1, Directory.GetDirectories(r.Community24).Length);
+            Eq(1, r.Registry.All().Count);
         });
 
         Test("Download: папка в Загрузках запоминается, видна строкой «downloads» и удаляется, Community не трогается", () =>

@@ -28,10 +28,13 @@ public sealed class MainForm : Form
     {
         _ui = new UiThread(this);
         Text = "Livery catalog";
+        // Иконка берётся из самого exe (ApplicationIcon): так она одинакова на панели задач, в Alt+Tab и в окнах сайта
+        try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { /* без иконки работать можно */ }
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1360, 860);
         MinimumSize = new Size(1000, 640);
+        RestorePlacement();
         BackColor = Bg;
         // Тонкая рамка вокруг окна: на ней ловится изменение размера (поверх WebView2 мышь до формы не доходит)
         Padding = new Padding(ResizeGrip);
@@ -116,9 +119,13 @@ public sealed class MainForm : Form
         var api = new RetryingClient(_transport, log: Log); // временные сбои сайта (обрыв, 429, 5xx) повторяются сами
         var catalog = new CatalogService(api, log: Log, onCards: cards => downloads?.NoteCards(cards));
         var ptp = new PtpTool(Path.Combine(AppPaths.Root, "tools"));
+        var archives = ExternalArchiveExtractor.Discover();
+        Log(archives.IsAvailable ? $"Распаковка RAR/7z: {string.Join(", ", archives.Tools.Select(t => t.Path))}" : "Распаковка RAR/7z: ни 7-Zip, ни tar.exe не найдено");
+        BridgeWiring.RegisterArchives(_router, archives);
+        BridgeWiring.RegisterShortcuts(_router, new WindowsShortcuts());
         downloads = new DownloadManager(
             new FlightsimDownloadSource(api, new HttpFileFetcher(_http, log: Log)), new PackageInstaller(), registry, settings,
-            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!), ptp: ptp,
+            BridgeWiring.StateEmitter(_router), AppPaths.Temp, Log, browser: new PageDownloadUi(this, _ui, _env!), ptp: ptp, archives: archives,
             description: async (card, ct) => (await catalog.DetailsAsync(card.Id, card.Slug, ct)).DescriptionHtml);
         _ptp = ptp;
         _downloads = downloads;
@@ -193,9 +200,39 @@ public sealed class MainForm : Form
         base.WndProc(ref m);
     }
 
+    private static readonly JsonStore<WindowPlacement> PlacementStore = new(AppPaths.File("window.json"));
+
+    /// <summary>Возвращает окно туда, где оно было закрыто; если монитора больше нет — по центру, как при первом запуске.</summary>
+    private void RestorePlacement()
+    {
+        try
+        {
+            var saved = PlacementStore.Load();
+            var areas = Screen.AllScreens.Select(s => new Rect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height)).ToList();
+            var r = WindowPlacementRules.Resolve(saved, areas, MinimumSize.Width, MinimumSize.Height);
+            if (r is not { } rect) return;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = new Rectangle(rect.X, rect.Y, rect.Width, rect.Height);
+            if (saved.Maximized) WindowState = FormWindowState.Maximized;
+        }
+        catch (Exception ex) { FileLog.Write("Положение окна: " + ex.Message); }
+    }
+
+    private void SavePlacement()
+    {
+        try
+        {
+            if (WindowState == FormWindowState.Minimized) return;
+            var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            PlacementStore.Save(new WindowPlacement { X = b.X, Y = b.Y, Width = b.Width, Height = b.Height, Maximized = WindowState == FormWindowState.Maximized, Valid = true });
+        }
+        catch (Exception ex) { FileLog.Write("Положение окна: " + ex.Message); }
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
+        SavePlacement();
         // Останавливаем загрузки, чтобы не остались временные файлы и недоустановленные пакеты
         try
         {

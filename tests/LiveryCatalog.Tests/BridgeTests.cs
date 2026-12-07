@@ -87,6 +87,36 @@ public static class BridgeTests
         // Тесты асинхронные, а гарнесс синхронный, поэтому ждём внутри
         void A(string name, Func<Task> body) => Test(name, () => body().GetAwaiter().GetResult());
 
+        A("мост: ярлыки — статус, создание на рабочем столе и в «Пуске», ошибки", async () =>
+        {
+            using var r = new Rig();
+            var fake = new SystemTests.FakeShortcuts();
+            BridgeWiring.RegisterShortcuts(r.Router, fake);
+            var st = await r.Ask("shortcut.status"); Ok(st);
+            Eq(false, st.GetProperty("payload").GetProperty("desktop").GetBoolean());
+            var made = await r.Ask("shortcut.create", "{\"place\":\"desktop\"}"); Ok(made);
+            Eq(true, made.GetProperty("payload").GetProperty("desktop").GetBoolean()); Eq(false, made.GetProperty("payload").GetProperty("startMenu").GetBoolean());
+            var made2 = await r.Ask("shortcut.create", "{\"place\":\"startMenu\"}"); Ok(made2);
+            Eq(true, made2.GetProperty("payload").GetProperty("startMenu").GetBoolean());
+            var bad = await r.Ask("shortcut.create", "{\"place\":\"nowhere\"}");
+            Eq(false, bad.GetProperty("ok").GetBoolean()); Eq(2, fake.Made.Count);
+            fake.Made.Clear(); fake.Fail = true;
+            var fail = await r.Ask("shortcut.create", "{\"place\":\"desktop\"}");
+            Eq(false, fail.GetProperty("ok").GetBoolean()); True(fail.GetProperty("error").GetString()!.Contains("доступ запрещён"));
+        });
+
+        A("мост: archives.status — есть ли чем распаковывать RAR/7z", async () =>
+        {
+            using var r = new Rig();
+            BridgeWiring.RegisterArchives(r.Router, new ExternalArchiveExtractor(new[] { new ExtractorTool(ExtractorKind.SevenZip, "/x/7z") }));
+            var st = await r.Ask("archives.status"); Ok(st);
+            Eq(true, st.GetProperty("payload").GetProperty("available").GetBoolean()); Eq("7z", st.GetProperty("payload").GetProperty("tool").GetString());
+            using var r2 = new Rig();
+            BridgeWiring.RegisterArchives(r2.Router, new ExternalArchiveExtractor(Array.Empty<ExtractorTool>()));
+            var none = await r2.Ask("archives.status");
+            Eq(false, none.GetProperty("payload").GetProperty("available").GetBoolean());
+        });
+
         A("мост: компонент .ptp — статус, установка, удаление, ошибка скачивания", async () =>
         {
             using var r = new Rig();

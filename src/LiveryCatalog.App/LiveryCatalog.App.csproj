@@ -10,6 +10,7 @@
     <RootNamespace>LiveryCatalog.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>0.1.0</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- Эту часть нельзя собрать вне Windows, поэтому предупреждения не превращаем в ошибки -->
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
